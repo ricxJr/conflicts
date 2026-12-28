@@ -5,4 +5,6 @@
 * text=auto eol=lf
 fixtures/** -text
 docs/screenshot.png binary
+*.ttf binary
+*.ico binary
 apps/desktop/src-tauri/icons/** binary

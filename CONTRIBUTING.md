@@ -1,94 +1,50 @@
-# Contributing to MergeScope
+# Contributing to conflictz
 
-Thanks for your interest in improving MergeScope! This guide covers how to set
-up the project, the conventions we follow, and how to add the most common
-kinds of contributions (translations, themes, shortcuts).
-
-MergeScope is a fully local, offline-first desktop app — no network, no
-telemetry (RNF-004). Please keep contributions in line with that principle.
-
-## Prerequisites
-
-- **Node.js ≥ 20**
-- **Rust** (MSVC toolchain, via `rustup`)
-- **Visual Studio 2022 Build Tools** with the C++ workload (Windows)
-
-## Project layout
-
-```
-apps/desktop           # Tauri app (React frontend + src-tauri Rust backend)
-packages/merge-engine  # TypeScript merge analysis engine (diff, graph, resolutions)
-fixtures/              # Spec §28.4 test fixtures (one directory per scenario)
-docs/                  # Architecture, integrations, ADRs
-scripts/              # Icon generation, git mergetool setup
-```
-
-This is an npm-workspaces monorepo. See
-[docs/architecture/overview.md](docs/architecture/overview.md) for the module
-map and [docs/decisions/adr.md](docs/decisions/adr.md) for the key decisions.
+conflictz is a local, offline app: no network, no telemetry. Please keep it
+that way, and keep it light.
 
 ## Getting started
 
-```bash
-npm install                                  # install all workspaces
-npm run dev                                   # UI dev server with a demo session (no Rust)
-npm run tauri build --workspace @mergescope/desktop   # full release build
+You need Windows 10 or 11 and PowerShell 7. There is no SDK to install.
+
+```powershell
+pwsh apps/windows/build.ps1 -Test                  # build and run every test (~20 s)
+pwsh apps/windows/build.ps1 -Test -Filter Engine   # only some of them
+apps/windows/dist/conflictz.exe --file <conflicted file>
 ```
 
-`npm run dev` opens a browser demo session with representative conflict data —
-the fastest way to iterate on the UI without a Rust toolchain.
+The UI tests open the real window off screen and never take the focus. Set
+`CONFLICTZ_SHOTS` to an existing folder to get a picture of every screen they
+visit, which is the quickest way to review a visual change:
 
-## Checks before opening a PR
-
-```bash
-npm run lint          # ESLint across the repo
-npm run format:check  # Prettier
-npm test              # engine + UI store tests (vitest)
-cargo test            # Rust backend tests (run inside apps/desktop/src-tauri)
+```powershell
+$env:CONFLICTZ_SHOTS = "$env:TEMP\shots"; mkdir $env:CONFLICTZ_SHOTS -Force
+pwsh apps/windows/build.ps1 -Test -Filter Ui
 ```
 
-- Keep code style consistent with the surrounding files; formatting is enforced
-  by Prettier (`npm run format` to fix).
-- Add or update tests for behavior changes. Store/engine behavior lives in
-  `apps/desktop/tests` and `packages/merge-engine/tests`.
+## Before opening a pull request
 
-## Pull request flow
+1. Run `build.ps1 -Test`. CI runs exactly the same command.
+2. Add a test for what changed. Behaviour of the merge goes in `EngineTests` or
+   `DocumentTests`; anything a person can click or type, in `UiTests`.
+3. Describe the change and how you checked it.
 
-1. Fork and create a topic branch off `main` (e.g. `feat/pt-br-glossary`).
-2. Make focused commits with clear messages.
-3. Ensure all checks above pass.
-4. Open a PR describing the change and how you verified it.
+## Common changes
 
-## How to add a new language
+**A text or a language.** Everything on screen comes from
+`apps/windows/src/UI/Strings.cs`, one line per text with English and Portuguese.
+A test checks that both exist and take the same parameters.
 
-Translations live in `apps/desktop/src/i18n/locales/`.
+**A command.** Add its id to `Keys.Commands`, an action in
+`MainWindow.BuildCommands` and a `cmd.<id>` text. It then shows up in the palette
+and in the shortcut settings; a default shortcut is optional (`Keys.Defaults`).
 
-1. Copy `en.json` to `<lang-code>.json` (e.g. `es.json`) and translate every
-   value. **Keep the keys identical** — a test enforces key parity across
-   locales.
-2. Register the locale in `apps/desktop/src/i18n/index.ts` (add it to
-   `resources` and to `LANGUAGES`).
-3. Add the language type to `Language` in `apps/desktop/src/types/session.ts`
-   and a `language.<code>` label to every locale file.
+**A color.** Add the field to `Theme` and to the three built-in themes. To let
+people change it, list its token in `Theme.CustomTokens` and `Theme.Token`, read
+it in `CustomTheme` and add a `color.<token>` text. The tests check contrast.
 
-## How to add a theme color token
-
-1. Add the field to `CustomTheme` and `DEFAULT_CUSTOM_THEME` in
-   `apps/desktop/src/types/session.ts`.
-2. If it maps to a CSS variable, add it to `CSS_VAR_MAP` in
-   `apps/desktop/src/editor/monaco.ts` (and use it in `global.css`); Monaco-only
-   colors are wired in `defineCustomMonacoTheme`.
-3. Add the token to `COLOR_TOKENS` and a `settings.color.<token>` label to every
-   locale so it shows up in the Settings → Appearance editor.
-
-## How to add a command / shortcut
-
-1. Add an entry to `COMMAND_META` and an action to `getCommandActions()` in
-   `apps/desktop/src/features/commands.ts`.
-2. Add a `command.<id>` label to every locale file.
-3. (Optional) Give it a default chord in `DEFAULT_KEYBINDINGS`
-   (`apps/desktop/src/features/keybindings.ts`). All commands are user-remappable
-   from Settings → Shortcuts regardless.
+**Syntax highlighting.** Languages are table entries in
+`apps/windows/src/UI/Highlighter.cs`.
 
 ## License
 
