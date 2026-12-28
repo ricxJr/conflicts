@@ -66,6 +66,14 @@ namespace Conflictz.Tests
             return failed == 0 && count > 0 ? 0 : 1;
         }
 
+        static void Report(string kind, string name, string detail)
+        {
+            Console.WriteLine($"{kind}  {name}\n      {detail}");
+            // On GitHub the same text also shows on the pull request, without opening the log.
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != null)
+                Console.WriteLine($"::error title={kind} {name}::{detail.Replace("%", "%25").Replace("\r", "").Replace("\n", "%0A")}");
+        }
+
         /// <summary>Exit code is the number of failures.</summary>
         static int RunShare(IEnumerable<MethodInfo> tests)
         {
@@ -74,7 +82,7 @@ namespace Conflictz.Tests
             {
                 string name = test.DeclaringType.Name + "." + test.Name;
                 var one = Stopwatch.StartNew();
-                using (new Timer(_ => { Console.WriteLine($"HUNG  {name} (over {TimeoutSeconds}s)"); Environment.Exit(failed + 1); }, null, TimeoutSeconds * 1000, Timeout.Infinite))
+                using (new Timer(_ => { Report("HUNG", name, $"over {TimeoutSeconds}s"); Environment.Exit(failed + 1); }, null, TimeoutSeconds * 1000, Timeout.Infinite))
                     try
                     {
                         test.Invoke(null, null);
@@ -83,7 +91,7 @@ namespace Conflictz.Tests
                     catch (TargetInvocationException e)
                     {
                         failed++;
-                        Console.WriteLine($"FAIL  {name}\n      {e.InnerException}");
+                        Report("FAIL", name, e.InnerException.ToString());
                     }
             }
             return failed;

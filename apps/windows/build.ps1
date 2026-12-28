@@ -76,6 +76,7 @@ function Invoke-Compiler([string[]]$Folders, [string]$Output, [string]$Kind, [st
 
     $shown = $result.Diagnostics | Where-Object { $_.Severity -ge [Microsoft.CodeAnalysis.DiagnosticSeverity]::Warning }
     $shown | Select-Object -First 40 | ForEach-Object { Write-Host $_ -ForegroundColor ($_.Severity -eq 'Error' ? 'Red' : 'Yellow') }
+    if ($env:GITHUB_ACTIONS) { $shown | Select-Object -First 5 | ForEach-Object { Write-Host "::error::$_" } }
     if (-not $result.Success) { Write-Host "Build failed: $Output" -ForegroundColor Red; exit 1 }
     New-Item -ItemType Directory -Force (Split-Path $Output) | Out-Null
     [IO.File]::WriteAllBytes($Output, $assembly.ToArray())
