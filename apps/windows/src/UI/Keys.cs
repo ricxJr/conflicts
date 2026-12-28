@@ -18,7 +18,7 @@ namespace Conflictz.UI
         {
             "next", "prev", "first", "last", "accept-left", "accept-right", "accept-current", "accept-incoming", "accept-both", "accept-both-incoming",
             "accept-suggestion", "accept-base", "reset", "solve-easy", "accept-all-current", "accept-all-incoming", "swap-sides", "layout-columns", "layout-bottom",
-            "toggle-base", "toggle-removed", "toggle-list", "toggle-changes-only", "toggle-whitespace", "toggle-render-whitespace", "find", "palette", "open-settings",
+            "toggle-base", "toggle-removed", "toggle-authors", "toggle-list", "toggle-changes-only", "toggle-whitespace", "toggle-render-whitespace", "find", "palette", "open-settings",
             "save", "save-close", "cancel",
         };
 
@@ -26,7 +26,7 @@ namespace Conflictz.UI
         {
             ["next"] = "Alt+ArrowDown", ["prev"] = "Alt+ArrowUp", ["accept-left"] = "Alt+ArrowLeft", ["accept-right"] = "Alt+ArrowRight",
             ["accept-current"] = "Alt+1", ["accept-incoming"] = "Alt+2", ["accept-both"] = "Alt+3", ["accept-suggestion"] = "Alt+4", ["reset"] = "Alt+0",
-            ["solve-easy"] = "Ctrl+E", ["swap-sides"] = "Ctrl+I", ["layout-columns"] = "Ctrl+1", ["layout-bottom"] = "Ctrl+2",
+            ["solve-easy"] = "Ctrl+E", ["swap-sides"] = "Ctrl+I", ["toggle-authors"] = "Ctrl+B", ["layout-columns"] = "Ctrl+1", ["layout-bottom"] = "Ctrl+2",
             ["find"] = "Ctrl+F", ["palette"] = "Ctrl+Shift+P", ["open-settings"] = "Ctrl+,", ["save"] = "Ctrl+S", ["save-close"] = "Ctrl+Enter", ["cancel"] = "Ctrl+Q",
         };
 

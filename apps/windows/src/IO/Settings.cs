@@ -122,6 +122,8 @@ namespace Conflictz.IO
         public bool ShowBase { get => Get("showBasePanel", false); set => Set("showBasePanel", value); }
         /// <summary>Show the base lines each side removed, inline and in red.</summary>
         public bool ShowRemoved { get => Get("showRemovedLines", false); set => Set("showRemovedLines", value); }
+        /// <summary>Column with the author of each line in the side panels.</summary>
+        public bool ShowAuthors { get => Get("showAuthors", false); set => Set("showAuthors", value); }
         public bool ShowList { get => Get("showConflictList", true); set => Set("showConflictList", value); }
         public bool ListAllChanges { get => Get("listAllChanges", false); set => Set("listAllChanges", value); }
         public int ListWidth { get => Number("conflictListWidth", 230, 160, 480); set => Set("conflictListWidth", (double)value); }

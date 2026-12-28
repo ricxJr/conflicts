@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Conflictz.Engine;
+using Conflictz.IO;
 
 namespace Conflictz.UI
 {
@@ -32,11 +33,16 @@ namespace Conflictz.UI
         double desiredX = -1;
         bool caretOn, selecting, wordSelecting, scrollingBar;
         double barGrab;
-        int hoverSegment = -1, hoverCheck = -1, hoverPill = -1;
+        int hoverSegment = -1, hoverCheck = -1, hoverPill = -1, hoverAuthor = -1;
         Point lastMouse;
+        double shownAuthorWidth;
+        readonly DispatcherTimer tipDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        System.Windows.Controls.ToolTip tip;
+        string tipText;
 
         public Role Role => role;
         public event Action CaretMoved;
+        public event Action HashCopied;
         public TextPos Caret => caret;
         public bool Editable => role == Role.Result && !w.ReadOnly;
         PaneGroup Group => w.GroupOf(role);
@@ -59,6 +65,7 @@ namespace Conflictz.UI
             AddVisualChild(caretVisual);
             blink.Tick += (s, e) => { caretOn = !caretOn; PaintCaret(); };
             autoScroll.Tick += (s, e) => DragSelection(lastMouse);
+            tipDelay.Tick += (s, e) => OpenTip();
             System.Windows.Automation.AutomationProperties.SetAutomationId(this, "pane-" + role.ToString().ToLowerInvariant());
             System.Windows.Automation.AutomationProperties.SetName(this, Strings.T("role." + role.ToString().ToLowerInvariant()));
 
@@ -72,14 +79,16 @@ namespace Conflictz.UI
             {
                 w.Updated -= Refresh; w.ScrolledX -= Refresh; w.Main.Scrolled -= Refresh; if (w.Docked != null) w.Docked.Scrolled -= Refresh;
                 w.Document.Changed -= OnDocumentChanged;
-                blink.Stop(); autoScroll.Stop();
+                blink.Stop(); autoScroll.Stop(); Tip(null);
             };
         }
 
         void Refresh()
         {
             InvalidateVisual();
-            if (role == Role.Result) InvalidateArrange();
+            // The author column changes how much text fits, which the arrange pass reports.
+            if (role == Role.Result || shownAuthorWidth != AuthorWidth) InvalidateArrange();
+            shownAuthorWidth = AuthorWidth;
         }
 
         void OnDocumentChanged()
@@ -99,7 +108,10 @@ namespace Conflictz.UI
 
         // ---- Geometry ----
 
-        double NumberWidth => Math.Max(3, Lines.Count.ToString().Length) * Painter.CharWidth + 10;
+        /// <summary>Column with the author of each line, at the far left of the side panels when asked for.</summary>
+        double AuthorWidth => IsSide && w.Settings.ShowAuthors ? Math.Round(Math.Min(Theme.Current.UiSize * 13, ActualWidth * 0.35)) : 0;
+        /// <summary>Where the line numbers end.</summary>
+        double NumberWidth => AuthorWidth + Math.Max(3, Lines.Count.ToString().Length) * Painter.CharWidth + 10;
         double GutterWidth => NumberWidth + (IsSide ? CheckSize + 6 : 0) + StripeWidth;
         double TextLeft => GutterWidth + TextPad;
         double TextRoom => Math.Max(1, ActualWidth - TextLeft);
@@ -122,7 +134,7 @@ namespace Conflictz.UI
                     bool compact = size.Width - GutterWidth < 620;
                     if (compact != w.CompactCards) Dispatcher.BeginInvoke((Action)(() => w.SetCompactCards(compact)));
                 }
-                if (IsSide) w.TextRoom = Math.Max(40, size.Width - TextLeft);
+                if (IsSide) w.TextRoom = Math.Max(40, size.Width - (TextLeft - AuthorWidth) - (w.Settings.ShowAuthors ? Math.Round(Math.Min(Theme.Current.UiSize * 13, size.Width * 0.35)) : 0));
                 if (Math.Abs(Group.Viewport - size.Height) > 0.5) { Group.Viewport = size.Height; Group.ScrollTo(Group.ScrollY); }
                 UpdateCards(size, measureOnly: false);
                 PaintCaret();
@@ -252,6 +264,7 @@ namespace Conflictz.UI
             dc.Pop();
 
             PaintGutter(dc, rows, from);
+            if (AuthorWidth > 0) PaintAuthors(dc, rows, from);
             PaintSegments(dc, from, to);
             PaintBar(dc);
         }
@@ -352,6 +365,75 @@ namespace Conflictz.UI
             }
         }
 
+        /// <summary>Name and date on the first line of each run by the same commit, so the column reads at a glance.</summary>
+        void PaintAuthors(DrawingContext dc, Row[] rows, int from)
+        {
+            var theme = Theme.Current;
+            LineCommit above = null;
+            for (int i = 0; i < rows.Length; i++)
+            {
+                if (rows[i].Kind != RowKind.Line) { if (rows[i].Kind != RowKind.Removed) above = null; continue; }
+                var commit = w.AuthorOf(role, rows[i].Line);
+                bool same = commit != null && above != null && commit.Sha == above.Sha;
+                above = commit;
+                if (commit == null || same) continue;
+                double y = RowY(from + i), size = theme.UiSize - 2;
+                var color = Marks(w.Document.Segments[rows[i].Segment]) ? SideColor(OwnSide) : theme.Dim;
+                var date = Ui.Text(this, commit.When.ToString("dd/MM/yy"), size, theme.Dim);
+                double dateLeft = AuthorWidth - date.Width - 4;
+                dc.DrawText(date, new Point(dateLeft, y + (Painter.RowHeight - date.Height) / 2));
+                Fitted(dc, commit.Author, size, color, 6, y, dateLeft - 12);
+            }
+            dc.DrawRectangle(theme.Brush(theme.Border), null, new Rect(AuthorWidth, 0, 1, ActualHeight));
+        }
+
+        /// <summary>Text cut with an ellipsis, vertically centered in a row.</summary>
+        void Fitted(DrawingContext dc, string text, double size, Color color, double x, double y, double width)
+        {
+            if (width < 12) return;
+            var label = Ui.Text(this, text, size, color);
+            label.MaxTextWidth = width;
+            label.MaxLineCount = 1;
+            label.Trimming = TextTrimming.CharacterEllipsis;
+            dc.DrawText(label, new Point(x, y + (Painter.RowHeight - label.Height) / 2));
+        }
+
+        /// <summary>
+        /// Free space of a conflict where its authors are named: under the "use" button when
+        /// there is a row for it, beside the button otherwise. Empty when there is none.
+        /// </summary>
+        Rect AuthorArea(Segment s, int index)
+        {
+            if (!s.IsConflict) return Rect.Empty;
+            int first = Group.Map.FirstRow(index), count = Group.Map.RowCount(index), own = Math.Max(1, Group.Map.OwnRows(role, index));
+            if (own >= count) return Rect.Empty;
+            double height = Painter.RowHeight, below = RowY(first + own), right = ActualWidth - 8;
+            if (!HasPill(s)) return new Rect(TextLeft, below, Math.Max(0, right - TextLeft), height);
+            // Two rows when there are: who and when, then what for.
+            if (own + 1 < count) return new Rect(TextLeft, below + height + 7, Math.Max(0, right - TextLeft), own + 3 < count ? height * 2 : height);
+            var pill = PillArea(s, index, out _);
+            double x = pill.Right + 10;
+            return pill.Y < below || right - x < 100 ? Rect.Empty : new Rect(x, pill.Y + (pill.Height - height) / 2, right - x, height);
+        }
+
+        string AuthorSummary(Segment s) => Authors.Summary(w.AuthorsOf(s, OwnSide, out bool removed), removed) ?? (w.AuthorsPending ? Strings.T("author.pending") : null);
+
+        void PaintAuthorSummary(DrawingContext dc, Segment s, int index)
+        {
+            var area = AuthorArea(s, index);
+            string text = area.IsEmpty ? null : AuthorSummary(s);
+            if (text == null) return;
+            double size = Theme.Current.UiSize - 1;
+            var color = hoverAuthor == s.Id ? Theme.Current.Text : Theme.Current.Dim;
+            int split = text.IndexOf(Authors.Separator, StringComparison.Ordinal);
+            if (area.Height > Painter.RowHeight && split > 0 && Ui.Text(this, text, size, color).Width > area.Width)
+            {
+                Fitted(dc, text.Substring(split + Authors.Separator.Length), size, color, area.X, area.Y + Painter.RowHeight, area.Width);
+                text = text.Substring(0, split);
+            }
+            Fitted(dc, text, size, color, area.X, area.Y, area.Width);
+        }
+
         Rect CheckBox(double y) => new Rect(NumberWidth, Math.Round(y + (Painter.RowHeight - CheckSize) / 2), CheckSize, CheckSize);
 
         /// <summary>What sits on top of each change: outline of the active one, checkbox, notes and the "use" button.</summary>
@@ -380,6 +462,7 @@ namespace Conflictz.UI
                 double y = StickyTop(top, bottom);
                 Ui.DrawCheck(dc, CheckBox(y), s.Takes(OwnSide), ToneOf(s), hoverCheck == s.Id && !w.ReadOnly);
                 if (HasPill(s)) PaintPill(dc, s, index);
+                PaintAuthorSummary(dc, s, index);
             }
         }
 
@@ -486,7 +569,7 @@ namespace Conflictz.UI
 
         // ---- Mouse ----
 
-        enum Hit { Text, Gutter, Pill, Fold, Bar }
+        enum Hit { Text, Gutter, Pill, Author, Fold, Bar }
 
         Hit HitTest(Point p, out Segment s, out Row row)
         {
@@ -498,6 +581,7 @@ namespace Conflictz.UI
             if (IsSide && s.Touches(OwnSide) && p.Y + Group.ScrollY < Group.Map.Rows * Painter.RowHeight)
             {
                 if (HasPill(s) && PillArea(s, row.Segment, out _).Contains(p)) return Hit.Pill;
+                if (AuthorArea(s, row.Segment).Contains(p) && w.AuthorsOf(s, OwnSide, out _).Count > 0) return Hit.Author;
                 if (p.X >= NumberWidth - 4 && p.X < GutterWidth + 2) return Hit.Gutter;
             }
             return Hit.Text;
@@ -528,6 +612,7 @@ namespace Conflictz.UI
         /// <summary>Left click, separated from the event so tests can drive it.</summary>
         public void Press(Point p, int clicks, ModifierKeys modifiers)
         {
+            Tip(null);
             var hit = HitTest(p, out var s, out var row);
             switch (hit)
             {
@@ -539,6 +624,7 @@ namespace Conflictz.UI
                 case Hit.Fold: w.Unfold(s); return;
                 case Hit.Pill:
                 case Hit.Gutter: w.Toggle(s.Id, OwnSide); return;
+                case Hit.Author: CopyHash(w.AuthorsOf(s, OwnSide, out _)[0]); return;
             }
             if (s.Kind == SegmentKind.Change && s.Id != w.ActiveId) w.Activate(s.Id, false);
             else if (s.Kind != SegmentKind.Change && w.ActiveId >= 0 && role != Role.Result) w.Activate(-1, false);
@@ -572,23 +658,61 @@ namespace Conflictz.UI
 
         void Hover(Point? p)
         {
-            int segment = -1, check = -1, pill = -1;
+            int segment = -1, check = -1, pill = -1, author = -1;
+            string details = null;
             Cursor cursor = null;
             if (p.HasValue && Painter != null && Group.Map.Rows > 0)
             {
-                var hit = HitTest(p.Value, out var s, out _);
+                var hit = HitTest(p.Value, out var s, out var row);
                 segment = s.Id;
+                if (hit == Hit.Author)
+                {
+                    author = s.Id;
+                    details = string.Join("\n\n", w.AuthorsOf(s, OwnSide, out _).Take(4).Select(Authors.Details)) + "\n\n" + Strings.T("author.copy");
+                }
+                else if (p.Value.X < NumberWidth - 4 && row.Kind == RowKind.Line && w.AuthorOf(role, row.Line) is LineCommit commit) details = Authors.Details(commit);
                 if (hit == Hit.Gutter || hit == Hit.Pill) check = s.Id;
                 if (hit == Hit.Pill) pill = s.Id;
                 cursor = hit == Hit.Text ? (p.Value.X >= GutterWidth ? Cursors.IBeam : Cursors.Arrow) : hit == Hit.Bar ? Cursors.Arrow : Cursors.Hand;
                 if (w.ReadOnly && (hit == Hit.Gutter || hit == Hit.Pill)) cursor = Cursors.Arrow;
             }
             Cursor = cursor;
-            if (segment == hoverSegment && check == hoverCheck && pill == hoverPill) return;
+            Tip(details);
+            if (segment == hoverSegment && check == hoverCheck && pill == hoverPill && author == hoverAuthor) return;
+            hoverAuthor = author;
             hoverSegment = segment;
             hoverCheck = check;
             hoverPill = pill;
             InvalidateVisual();
+        }
+
+        void CopyHash(LineCommit commit)
+        {
+            SetClipboard(commit.Sha);
+            HashCopied?.Invoke();
+        }
+
+        /// <summary>
+        /// Shows details next to the mouse after a pause. WPF's own tooltips belong to an
+        /// element, and here a whole panel of lines is a single one.
+        /// </summary>
+        void Tip(string text)
+        {
+            if (text == tipText) return;
+            tipText = text;
+            tipDelay.Stop();
+            if (tip != null) { tip.IsOpen = false; tip = null; }
+            if (text != null) tipDelay.Start();
+        }
+
+        void OpenTip()
+        {
+            tipDelay.Stop();
+            if (tipText == null || !IsMouseOver) return;
+            tip = Ui.Tooltip(tipText);
+            tip.PlacementTarget = this;
+            tip.Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse;
+            tip.IsOpen = true;
         }
 
         void DragSelection(Point p)
@@ -639,6 +763,7 @@ namespace Conflictz.UI
 
         public void Wheel(int delta, ModifierKeys modifiers)
         {
+            Tip(null);
             if ((modifiers & ModifierKeys.Control) != 0) w.Settings.EditorFontSize = w.Settings.EditorFontSize + Math.Sign(delta);
             else if ((modifiers & ModifierKeys.Shift) != 0) w.ScrollXTo(w.ScrollX - delta / 120.0 * 6 * Painter.CharWidth, TextRoom);
             else Group.ScrollTo(Group.ScrollY - delta / 120.0 * 3 * Painter.RowHeight);
@@ -649,14 +774,14 @@ namespace Conflictz.UI
             base.OnMouseRightButtonUp(e);
             Focus();
             var p = e.GetPosition(this);
-            HitTest(p, out var s, out _);
+            HitTest(p, out var s, out var row);
             if (s.Kind == SegmentKind.Change) w.Activate(s.Id, false);
             if (caret == anchor && Lines.Count > 0) { caret = anchor = PositionAt(p); AfterCaret(false); }
-            ShowMenu(s);
+            ShowMenu(s, row.Kind == RowKind.Line ? w.AuthorOf(role, row.Line) : null);
             e.Handled = true;
         }
 
-        void ShowMenu(Segment s)
+        void ShowMenu(Segment s, LineCommit author)
         {
             var items = new List<UIElement>();
             if (s.Kind == SegmentKind.Change && !w.ReadOnly)
@@ -674,6 +799,7 @@ namespace Conflictz.UI
             items.Add(Ui.MenuItem(Strings.T("copy"), Copy, "Ctrl+C", false, selection));
             if (Editable) items.Add(Ui.MenuItem(Strings.T("paste"), Paste, "Ctrl+V"));
             items.Add(Ui.MenuItem(Strings.T("select.all"), SelectAll, "Ctrl+A"));
+            if (author != null) items.Add(Ui.MenuItem(Strings.T("author.menu", author.ShortSha, author.Author), () => CopyHash(author)));
             if (role == Role.Result)
             {
                 items.Add(Ui.MenuItem(Strings.T("undo"), () => w.Document.Undo(), "Ctrl+Z", false, w.Document.CanUndo));

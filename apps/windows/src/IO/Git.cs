@@ -21,7 +21,10 @@ namespace Conflictz.IO
         /// <summary>merge, rebase, cherry-pick, revert or null.</summary>
         public string Operation;
         public string CurrentBranch, IncomingBranch;
+        /// <summary>Last commit of each side. Says where the side is, not who wrote its lines (see <see cref="Blame"/>).</summary>
         public CommitInfo CurrentCommit, IncomingCommit;
+        /// <summary>Exact versions being merged, and the one both start from.</summary>
+        public string CurrentRevision, IncomingRevision, BaseRevision;
     }
 
     /// <summary>Fixed-argument git calls, without a shell in between.</summary>
@@ -47,7 +50,9 @@ namespace Conflictz.IO
             return null;
         }
 
-        public static byte[] RunBytes(string directory, out int exitCode, params string[] args)
+        public static byte[] RunBytes(string directory, out int exitCode, params string[] args) => RunBytes(directory, out exitCode, 15000, args);
+
+        public static byte[] RunBytes(string directory, out int exitCode, int patience, string[] args, bool withoutGlobalConfig = false)
         {
             exitCode = -1;
             if (executable.Value == null) return new byte[0];
@@ -59,13 +64,14 @@ namespace Conflictz.IO
                     RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
                 };
                 info.EnvironmentVariables["GIT_OPTIONAL_LOCKS"] = "0";
+                if (withoutGlobalConfig) { info.EnvironmentVariables["GIT_CONFIG_GLOBAL"] = "/dev/null"; info.EnvironmentVariables["GIT_CONFIG_NOSYSTEM"] = "1"; }
                 using (var process = Process.Start(info))
                 {
                     process.StandardInput.Close();
                     var error = process.StandardError.ReadToEndAsync();
                     var output = new MemoryStream();
                     var copy = process.StandardOutput.BaseStream.CopyToAsync(output);
-                    if (!process.WaitForExit(15000)) { process.Kill(); return new byte[0]; }
+                    if (!process.WaitForExit(patience)) { process.Kill(); return new byte[0]; }
                     Task.WaitAll(copy, error);
                     exitCode = process.ExitCode;
                     return output.ToArray();
@@ -141,6 +147,30 @@ namespace Conflictz.IO
 
             context.CurrentCommit = Commit(directory, "HEAD");
             if (incoming != null) context.IncomingCommit = Commit(directory, incoming);
+            context.CurrentRevision = "HEAD";
+            switch (context.Operation)
+            {
+                case "merge":
+                    context.IncomingRevision = incoming;
+                    context.BaseRevision = Run(directory, "merge-base", "HEAD", incoming);
+                    break;
+                // One commit is being replayed: what it brings is measured against its parent.
+                case "rebase":
+                case "cherry-pick":
+                    context.IncomingRevision = incoming;
+                    context.BaseRevision = incoming == null ? null : incoming + "^";
+                    break;
+                // Undoing a commit brings back the text from before it.
+                case "revert":
+                    context.IncomingRevision = incoming + "^";
+                    context.BaseRevision = incoming;
+                    break;
+                default:
+                    // "git stash pop" leaves no trace but the stash itself, which stays when it conflicts.
+                    if (Run(directory, "ls-files", "-u") != null) context.IncomingRevision = Run(directory, "rev-parse", "--verify", "-q", "refs/stash");
+                    if (context.IncomingRevision != null) context.BaseRevision = context.IncomingRevision + "^";
+                    break;
+            }
             if (context.IncomingBranch == null) context.IncomingBranch = context.IncomingCommit?.ShortSha;
             return context;
         }
