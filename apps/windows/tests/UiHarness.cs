@@ -48,6 +48,9 @@ namespace Conflictz.Tests
             Window = new MainWindow(Settings, Session.Open(cli)) { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, WindowState = WindowState.Normal, Left = -20000, Top = 0, Width = width, Height = height };
             Window.SourceInitialized += (s, e) => ((HwndSource)PresentationSource.FromVisual(Window)).AddHook(AllowAnySize);
             Window.Show();
+            // The window was created before the hook existed, so it may have been capped: ask again.
+            Window.Width = width - 1; Window.Height = height - 1;
+            Window.Width = width; Window.Height = height;
             Pump();
             Check.True(Math.Abs(Window.ActualWidth - width) < 2, $"the test window should be {width} wide, not {Window.ActualWidth}");
         }
@@ -59,7 +62,7 @@ namespace Conflictz.Tests
             if (message != GetMinMaxInfo) return IntPtr.Zero;
             Marshal.WriteInt32(limits, MaxTrackWidth, 10000);
             Marshal.WriteInt32(limits, MaxTrackHeight, 10000);
-            handled = true;
+            // Not marked as handled: WPF comes next and has to read these limits too.
             return IntPtr.Zero;
         }
 

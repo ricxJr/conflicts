@@ -24,6 +24,11 @@ namespace Conflictz.Tests
             }
         }
 
+        [Test] static void BenchCanBeWiderThanTheScreen()
+        {
+            using (var ui = new UiHarness(width: SystemParameters.PrimaryScreenWidth + 700)) Check.True(ui.Window.ActualWidth > SystemParameters.PrimaryScreenWidth + 600, "tests must not depend on the monitor");
+        }
+
         [Test] static void ResolvesWithButtonsAndSaves()
         {
             using (var ui = new UiHarness())
@@ -153,7 +158,7 @@ namespace Conflictz.Tests
             var bars = new[] { new[] { "prev", "counter", "next", "solve-easy", "swap", "layout-columns", "layout-bottom", "view", "settings" }, new[] { "encoding", "eol", "cancel", "save", "save-close" } };
             foreach (var setup in new Action<Settings>[] { s => { }, s => { s.Language = "en"; s.UiFont = "Segoe UI"; }, s => s.UiFontSize = 16 })
                 using (var ui = new UiHarness(setup: setup))
-                    foreach (int width in new[] { 900, 960, 1024, 1100, 1200, 1300, 1450, 1700 })
+                    foreach (int width in new[] { 900, 960, 1024, 1100, 1200, 1300, 1450, 1700, 2600 })
                     {
                         if (ui.Settings.UiFontSize > 13 && width < 1100) continue;
                         ui.Window.Width = width;
