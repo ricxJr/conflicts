@@ -75,7 +75,17 @@ namespace Conflictz.UI
             (byte)Math.Round(over.B * amount + under.B * (1 - amount)));
 
         /// <summary>The color laid over the editor background, as an opaque color (cheaper to draw than alpha).</summary>
-        public Color Tint(Color color, double amount) => Mix(color, Editor, HighContrast ? Math.Min(1, amount * 1.8) : Dark ? amount * 1.25 : amount);
+        public Color Tint(Color color, double amount)
+        {
+            if (tints.TryGetValue((color, amount), out var tint)) return tint;
+            double part = HighContrast ? Math.Min(1, amount * 1.8) : Dark ? amount * 1.25 : amount, least = part / 2;
+            tint = Mix(color, Editor, part);
+            // A bright color behind soft text would drown it, so the color gives way.
+            while (part > least && Contrast(Text, tint) < 4.5) tint = Mix(color, Editor, part -= 0.02);
+            return tints[(color, amount)] = tint;
+        }
+
+        readonly Dictionary<(Color, double), Color> tints = new Dictionary<(Color, double), Color>();
 
         /// <summary>Background where a panel has no line of its own.</summary>
         public Color Gap(bool changed) => HighContrast ? Hex(changed ? "262626" : "1a1a1a") : Mix(Border, Editor, changed ? 0.34 : 0.22);
@@ -114,13 +124,16 @@ namespace Conflictz.UI
         /// <summary>Black or white, whichever reads better on the color.</summary>
         public static Color On(Color color) => Contrast(Colors.White, color) >= 4.0 ? Colors.White : Hex("111318");
 
+        /// <summary>The theme asked for, or "system" when this version does not have it.</summary>
+        public static string IdOf(Settings settings) => settings.Theme == "custom" || Palettes.Find(settings.Theme) != null ? settings.Theme : "system";
+
+        /// <summary>Colors of a theme, without putting it in effect.</summary>
+        public static Theme Create(string id, Settings settings) =>
+            id == "custom" ? CustomTheme(settings.CustomColors) : From(Palettes.Find(id == "system" ? SystemUsesDark() ? "dark" : "light" : id));
+
         public static void Apply(Settings settings)
         {
-            string name = settings.Theme;
-            if (name == "system") name = SystemUsesDark() ? "dark" : "light";
-            var theme = name == "high-contrast" ? HighContrastTheme() : name == "dark" ? DarkTheme() : LightTheme();
-            if (name == "custom") theme = CustomTheme(settings.CustomColors);
-
+            var theme = Create(IdOf(settings), settings);
             if (!IsDefaultFont(settings.UiFont)) theme.UiFont = new FontFamily(settings.UiFont + ", Segoe UI");
             theme.UiSize = settings.UiFontSize;
             theme.UiUnit = WidthOf(theme.UiFont, theme.UiSize) / WidthOf(new FontFamily("Segoe UI"), 13);
@@ -136,37 +149,54 @@ namespace Conflictz.UI
             catch (Exception e) when (e is System.IO.IOException || e is System.Security.SecurityException) { return false; }
         }
 
-        static Theme LightTheme() => new Theme
+        /// <summary>
+        /// Published themes favor looks over legibility here and there (a comment nearly as dark
+        /// as its background), so every color used for text is taken to a readable contrast.
+        /// </summary>
+        static Theme From(Palette palette)
         {
-            Background = Hex("eef0f5"), Surface = Hex("ffffff"), Header = Hex("f7f8fb"), Border = Hex("d9dde7"), Text = Hex("1f2533"), Dim = Hex("5f6980"),
-            Accent = Hex("4f46e5"), Danger = Hex("cf2635"), Ok = Hex("0f7a52"), Warn = Hex("9a5b00"), Ours = Hex("1a66d1"), Theirs = Hex("b4540a"),
-            Manual = Hex("7c3aed"), Removed = Hex("cf2635"), Editor = Hex("ffffff"),
-            Keyword = Hex("2947b8"), String = Hex("8a3b12"), Comment = Hex("5d7a5f"), Number = Hex("0b6e6e"), Meta = Hex("7a3e9d"),
-        };
+            var c = palette.Colors;
+            var theme = new Theme
+            {
+                Dark = palette.Dark, HighContrast = palette.Id == "high-contrast",
+                Background = c[0], Surface = c[1], Header = c[2], Editor = c[3], Border = c[4], Accent = c[7],
+            };
+            Color Label(Color color) => Readable(color, 4.5, theme.Editor, theme.Surface);
+            theme.Text = Readable(c[5], 7, theme.Editor, theme.Surface, theme.Header);
+            theme.Dim = Readable(c[6], 4.5, theme.Editor, theme.Surface, theme.Header);
+            theme.Danger = theme.Removed = Label(c[8]);
+            theme.Ok = Label(c[9]);
+            theme.Warn = Label(c[10]);
+            theme.Ours = Label(c[11]);
+            theme.Theirs = Label(c[12]);
+            theme.Manual = Label(c[13]);
+            // Code also sits on the background of a change, where a little less will do.
+            Color Code(Color color) => Readable(Readable(color, 4.5, theme.Editor), 3.5, theme.Tint(theme.Ours, 0.11), theme.Tint(theme.Theirs, 0.11));
+            theme.Keyword = Code(c[14]);
+            theme.String = Code(c[15]);
+            theme.Comment = Code(c[16]);
+            theme.Number = Code(c[17]);
+            theme.Meta = Code(c[18]);
+            return theme;
+        }
 
-        static Theme DarkTheme() => new Theme
+        /// <summary>The color, moved towards white or black only as far as it takes to read on every background.</summary>
+        static Color Readable(Color color, double contrast, params Color[] backgrounds)
         {
-            Dark = true,
-            Background = Hex("12141a"), Surface = Hex("1a1d25"), Header = Hex("20242e"), Border = Hex("323848"), Text = Hex("e3e6ed"), Dim = Hex("99a2b5"),
-            Accent = Hex("8b8df8"), Danger = Hex("f4717d"), Ok = Hex("4cc38a"), Warn = Hex("e0a34a"), Ours = Hex("69a5fb"), Theirs = Hex("ee9c55"),
-            Manual = Hex("b594f5"), Removed = Hex("f4717d"), Editor = Hex("1a1d25"),
-            Keyword = Hex("8fb1ff"), String = Hex("e0a58a"), Comment = Hex("83a386"), Number = Hex("6fcfc8"), Meta = Hex("cba6f2"),
-        };
-
-        static Theme HighContrastTheme() => new Theme
-        {
-            Dark = true, HighContrast = true,
-            Background = Colors.Black, Surface = Colors.Black, Header = Hex("101010"), Border = Hex("ffffff"), Text = Colors.White, Dim = Hex("dcdcdc"),
-            Accent = Hex("ffe14d"), Danger = Hex("ff6b6b"), Ok = Hex("5dff9b"), Warn = Hex("ffd24d"), Ours = Hex("66b8ff"), Theirs = Hex("ffa64d"),
-            Manual = Hex("d9a6ff"), Removed = Hex("ff6b6b"), Editor = Colors.Black,
-            Keyword = Hex("8cc8ff"), String = Hex("ffc3a0"), Comment = Hex("a8e6a8"), Number = Hex("80fff2"), Meta = Hex("e5bfff"),
-        };
+            var end = Luminance(backgrounds[0]) > 0.35 ? Colors.Black : Colors.White;
+            for (double step = 0; step < 1; step += 0.02)
+            {
+                var moved = Mix(end, color, step);
+                if (backgrounds.All(b => Contrast(moved, b) >= contrast)) return moved;
+            }
+            return end;
+        }
 
         static Theme CustomTheme(Dictionary<string, string> colors)
         {
             Color Pick(string token, Color fallback) => colors.TryGetValue(token, out string hex) && TryHex(hex, out var color) ? color : fallback;
             var editor = Pick("editorBg", Hex("ffffff"));
-            var theme = Luminance(editor) > 0.35 ? LightTheme() : DarkTheme();
+            var theme = From(Palettes.Find(Luminance(editor) > 0.35 ? "light" : "dark"));
             theme.Editor = editor;
             theme.Background = Pick("bg", theme.Background);
             theme.Surface = Pick("bgElevated", theme.Surface);
@@ -181,6 +211,7 @@ namespace Conflictz.UI
             theme.Ok = Pick("resolved", theme.Ok);
             theme.Warn = Pick("warn", theme.Warn);
             theme.Removed = Pick("diffRemoved", theme.Removed);
+            theme.tints.Clear();
             return theme;
         }
 

@@ -183,18 +183,142 @@ namespace Conflictz.Tests
                     }
         }
 
+        static readonly string[] Themes = Palettes.All.Select(p => p.Id).Concat(new[] { "custom", "system" }).ToArray();
+
         [Test] static void LooksRightInEveryTheme()
         {
-            using (var ui = new UiHarness())
-                foreach (string theme in new[] { "dark", "high-contrast", "custom", "system", "light" })
+            using (var ui = new UiHarness(setup: s => s.ResultPosition = "bottom"))
+                foreach (string theme in Themes)
                 {
                     ui.Settings.Theme = theme;
                     UiHarness.Pump();
                     ui.Snapshot("theme-" + theme);
-                    var t = Theme.Current;
-                    foreach (var pair in new[] { (t.Text, t.Editor, 7.0), (t.Text, t.Surface, 7.0), (t.Dim, t.Surface, 4.5), (t.Danger, t.Surface, 4.5), (t.Ok, t.Surface, 4.5), (t.Keyword, t.Editor, 4.5), (t.String, t.Editor, 4.5), (t.Comment, t.Editor, 4.5), (t.Number, t.Editor, 4.5), (t.Meta, t.Editor, 4.5), (t.Text, t.Tint(t.Ours, 0.3), 4.5), (t.Text, t.Tint(t.Theirs, 0.3), 4.5) })
-                        Check.True(Theme.Contrast(pair.Item1, pair.Item2) >= pair.Item3, $"{theme}: contrast {Theme.Contrast(pair.Item1, pair.Item2):0.0} of {Theme.ToHex(pair.Item1)} on {Theme.ToHex(pair.Item2)}");
                 }
+        }
+
+        [Test] static void EveryThemeIsReadable()
+        {
+            foreach (string id in Themes)
+            {
+                var t = Theme.Create(id, Settings.InMemory());
+                void Reads(string what, System.Windows.Media.Color ink, System.Windows.Media.Color on, double least) =>
+                    Check.True(Theme.Contrast(ink, on) >= least, $"{id}: {what} has contrast {Theme.Contrast(ink, on):0.0}, {Theme.ToHex(ink)} on {Theme.ToHex(on)}");
+                foreach (var on in new[] { t.Editor, t.Surface, t.Header })
+                {
+                    Reads("text", t.Text, on, 7);
+                    Reads("secondary text", t.Dim, on, 4.5);
+                    foreach (var ink in new[] { t.Danger, t.Ok, t.Warn, t.Ours, t.Theirs, t.Manual }) Reads("a label", ink, on, on == t.Header ? 3.5 : 4.5);
+                }
+                foreach (var side in new[] { t.Ours, t.Theirs })
+                {
+                    Reads("a highlighted word", t.Text, t.Tint(side, 0.3), 4.5);
+                    foreach (var ink in new[] { t.Keyword, t.String, t.Comment, t.Number, t.Meta }) { Reads("code", ink, t.Editor, 4.5); Reads("code in a change", ink, t.Tint(side, 0.11), 3.5); }
+                }
+                foreach (var fill in new[] { t.Accent, t.Ours, t.Theirs, t.Danger }) Reads("a filled button", Theme.On(fill), fill, 4);
+                Reads("the main button", t.Accent, t.Surface, 2.5);
+            }
+        }
+
+        /// <summary>How different two colors look (CIE76); around 2 is the least anyone notices.</summary>
+        static double Difference(System.Windows.Media.Color a, System.Windows.Media.Color b)
+        {
+            double[] Lab(System.Windows.Media.Color c)
+            {
+                double Linear(byte v) { double s = v / 255.0; return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+                double Curve(double v) => v > 0.008856 ? Math.Pow(v, 1 / 3.0) : 7.787 * v + 16 / 116.0;
+                double r = Linear(c.R), g = Linear(c.G), l = Linear(c.B);
+                double x = Curve((0.4124 * r + 0.3576 * g + 0.1805 * l) / 0.9505), y = Curve(0.2126 * r + 0.7152 * g + 0.0722 * l), z = Curve((0.0193 * r + 0.1192 * g + 0.9505 * l) / 1.089);
+                return new[] { 116 * y - 16, 500 * (x - y), 200 * (y - z) };
+            }
+            return Math.Sqrt(Lab(a).Zip(Lab(b), (x, y) => (x - y) * (x - y)).Sum());
+        }
+
+        /// <summary>The colors say where each line comes from, so no theme may bring two of them close.</summary>
+        [Test] static void SidesNeverLookAlikeInAnyTheme()
+        {
+            foreach (string id in Themes)
+            {
+                var t = Theme.Create(id, Settings.InMemory());
+                foreach (var (name, a, b, least) in new[] { ("destination and source", t.Ours, t.Theirs, 40.0), ("source and conflict", t.Theirs, t.Danger, 25), ("destination and conflict", t.Ours, t.Danger, 40), ("destination and resolved", t.Ours, t.Ok, 25), ("source and resolved", t.Theirs, t.Ok, 25), ("conflict and resolved", t.Danger, t.Ok, 40), ("destination and edited", t.Ours, t.Manual, 20), ("source and edited", t.Theirs, t.Manual, 25) })
+                    Check.True(Difference(a, b) >= least, $"{id}: {name} are too close, {Difference(a, b):0} ({Theme.ToHex(a)} and {Theme.ToHex(b)})");
+            }
+        }
+
+        [Test] static void ThemesArePickedFromTheirPreviews()
+        {
+            using (var ui = new UiHarness(setup: s => s.Theme = "from-a-newer-version"))
+            {
+                Check.Equal("system", Theme.IdOf(ui.Settings), "an unknown theme is not an error");
+                ui.Window.ShowSettings("look");
+                UiHarness.Pump();
+                string Chosen() => string.Join(",", UiHarness.All<ThemeCard>(ui.Window).Where(card => card.Active).Select(card => card.Id));
+                Check.Lines(Themes.OrderBy(id => id, StringComparer.Ordinal), UiHarness.All<ThemeCard>(ui.Window).Select(card => card.Id).OrderBy(id => id, StringComparer.Ordinal), "one preview each");
+                Check.Equal("system", Chosen());
+                ui.Click("theme-dracula");
+                Check.Equal("dracula", ui.Settings.Theme);
+                Check.Equal("dracula", Chosen(), "only the one clicked");
+                Check.Equal("#282a36", Theme.ToHex(Theme.Current.Editor), "applied at once");
+                Check.True(ui.Button("color-bg") == null && UiHarness.All<System.Windows.Controls.TextBox>(ui.Window).Count() == 0, "nothing to fill in");
+
+                var scroll = UiHarness.All<System.Windows.Controls.ScrollViewer>(ui.Window).Single();
+                scroll.ScrollToVerticalOffset(60);
+                UiHarness.Pump();
+                ui.Click("theme-custom");
+                Check.Equal("custom", Chosen());
+                Check.Equal(Theme.CustomTokens.Length, UiHarness.All<System.Windows.Controls.TextBox>(ui.Window).Count(), "the custom theme brings its colors");
+                Check.Equal(60.0, scroll.VerticalOffset, "and the page stays where it was");
+                ui.Click("theme-nord");
+                Check.Equal("nord", Chosen());
+                Check.Equal(0, UiHarness.All<System.Windows.Controls.TextBox>(ui.Window).Count(), "which leave with it");
+                scroll.ScrollToEnd();
+                ui.Snapshot("settings-themes-end");
+            }
+        }
+
+        [Test] static void OpensWithTheResultBelowAndSpacesVisible()
+        {
+            using (var ui = new UiHarness(setup: s => s.ResultPosition = Settings.InMemory().ResultPosition))
+            {
+                Check.True(ui.W.Docked != null && ui.Button("layout-bottom").Active, "result below");
+                Check.True(ui.Y(ui.Pane(Role.Result)) > ui.Y(ui.Pane(Role.Current)) + 100, "really below");
+                Check.True(ui.W.Painter.ShowWhitespace, "spaces and tabs");
+                ui.Snapshot("defaults");
+            }
+        }
+
+        /// <summary>Under a side's lines there is only the room the other side leaves, sometimes a single row.</summary>
+        [Test] static void ButtonAndAuthorStayInsideTheirConflict()
+        {
+            // Conflict number n has one line here and n on the other side.
+            string Text(Func<int, string> lines) => string.Concat(Enumerable.Range(1, 6).Select(n => $"antes {n}\n{lines(n)}\ndepois {n}\n"));
+            LineCommit By(string who) => new LineCommit { Sha = "0123456789abcdef", Author = who, Mail = "a@b", Committer = who, Summary = "#123 ajusta o cálculo", When = DateTime.Today.AddDays(-5) };
+            using (var ui = new UiHarness(Text(n => "x"), Text(n => "minha linha"), Text(n => string.Join("\n", Enumerable.Range(0, n).Select(i => "outra linha " + i))), "autor.txt", s => s.ResultPosition = "bottom"))
+            {
+                ui.W.SetAuthors(Side.Current, Enumerable.Repeat(By("Ana"), 99).ToArray(), null);
+                ui.W.SetAuthors(Side.Incoming, Enumerable.Repeat(By("Bruno"), 99).ToArray(), null);
+                foreach (int size in new[] { 10, 20, 13 })
+                {
+                    ui.Settings.EditorFontSize = size;
+                    foreach (var conflict in ui.W.Document.Segments.Where(s => s.IsConflict))
+                    {
+                        ui.W.Activate(conflict.Id, true);
+                        UiHarness.Pump();
+                        var map = ui.W.Main.Map;
+                        int index = ui.W.Document.IndexOf(conflict.Id), first = map.FirstRow(index);
+                        foreach (var role in new[] { Role.Current, Role.Incoming })
+                        {
+                            string context = $"{role}, {conflict.IncomingCount} line(s) on the other side, size {size}";
+                            double height = ui.W.Painter.RowHeight, own = (first + map.OwnRows(role, index)) * height - ui.W.Main.ScrollY, end = (first + map.RowCount(index)) * height - ui.W.Main.ScrollY;
+                            Rect pill = ui.Pane(role).PillArea(conflict, index, out _), author = ui.Pane(role).AuthorArea(conflict, index);
+                            Check.True(!author.IsEmpty && author.Top >= own - 1 && author.Bottom <= end + 1, $"{context}: author at {author.Top:0}..{author.Bottom:0}, room {own:0}..{end:0}");
+                            Check.True(pill.Top >= own && pill.Bottom <= end, $"{context}: button at {pill.Top:0}..{pill.Bottom:0}, room {own:0}..{end:0}");
+                            Check.True(author.Left >= pill.Right || author.Top >= pill.Bottom - 1, $"{context}: author over the button");
+                        }
+                    }
+                }
+                ui.W.Activate(ui.W.Document.Segments.First(s => s.IsConflict).Id, true);
+                ui.Snapshot("author-room");
+            }
         }
 
         [Test] static void TypingInTheResultWorksLikeAnEditor()
@@ -362,8 +486,10 @@ namespace Conflictz.Tests
                 File.WriteAllText(path, "a\n<<<<<<< x\nb\n=======\nc\n>>>>>>> y\n");
                 ui.Window.OpenFile(path);
                 UiHarness.Pump();
+                var closed = ui.Pane(Role.Result);
                 ui.Click("cancel");
                 Check.True(ui.Window.IsVisible && ui.Button("open-file") != null, "the window stays");
+                closed.Select(new TextPos(0, 1), new TextPos(0, 1)); // the focus may come back to it while the start page loads
                 ui.Window.OpenFile(path);
                 UiHarness.Pump();
                 ui.Click("use-left");
@@ -571,7 +697,13 @@ namespace Conflictz.Tests
         [Test] static void FitsNarrowAndUnusualSituations()
         {
             using (var ui = new UiHarness(width: 900, height: 520)) ui.Snapshot("narrow");
-            using (var ui = new UiHarness(setup: s => s.Language = "en", width: 1300, height: 760)) ui.Snapshot("readme");
+            using (var ui = new UiHarness(setup: s => { s.Language = "en"; s.ResultPosition = "bottom"; }, width: 1300, height: 760))
+            {
+                // The picture of the README, once git has answered.
+                var limit = System.Diagnostics.Stopwatch.StartNew();
+                while ((ui.Window.Context == null || ui.W.AuthorsPending) && limit.ElapsedMilliseconds < 3000) { System.Threading.Thread.Sleep(20); UiHarness.Pump(); }
+                ui.Snapshot("readme");
+            }
             using (var ui = new UiHarness(width: 1024, height: 700, setup: s => { s.UiFontSize = 18; s.EditorFontSize = 18; s.Language = "en"; })) ui.Snapshot("large-text");
             using (var ui = new UiHarness(setup: s => { s.ResultPosition = "bottom"; s.ShowRemoved = true; s.ShowWhitespace = true; })) ui.Snapshot("bottom-removed");
             using (var ui = new UiHarness(setup: s => { s.ShowBase = true; s.ListAllChanges = true; s.OnlyChanges = true; })) ui.Snapshot("base-only-changes");

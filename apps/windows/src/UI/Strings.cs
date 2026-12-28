@@ -243,6 +243,8 @@ namespace Conflictz.UI
             ["set.keys"] = new[] { "Shortcuts", "Atalhos" },
             ["set.integration"] = new[] { "Integration", "Integração" },
             ["set.theme"] = new[] { "Theme", "Tema" },
+            ["set.themes.dark"] = new[] { "Dark themes", "Temas escuros" },
+            ["set.themes.light"] = new[] { "Light themes", "Temas claros" },
             ["theme.system"] = new[] { "Same as Windows", "Igual ao Windows" },
             ["theme.light"] = new[] { "Light", "Claro" },
             ["theme.dark"] = new[] { "Dark", "Escuro" },

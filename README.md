@@ -8,8 +8,8 @@ _Formerly MergeScope._ If it saves you time, [a star](https://github.com/ricxJr/
 helps other people find it.
 
 conflictz is a small native Windows app that opens a conflicted file with the
-two versions and the result side by side, always lined up. You tick what you
-want to keep; the result builds itself.
+two versions side by side and the result below, always lined up. You tick what
+you want to keep; the result builds itself.
 
 ![conflictz](docs/screenshot.png)
 
@@ -32,6 +32,9 @@ external merge tool.
   always see where a line came from.
 - **You decide where things go**: swap the sides, drag panels by their title,
   put the result in the middle, below or above, show the common ancestor.
+- **It looks like your editor**: 25 themes to pick from their previews, such as
+  Dracula, One Dark, Tokyo Night, Catppuccin, Nord, Gruvbox, GitHub and
+  Solarized, or follow Windows, or choose every color yourself.
 - **It keeps your file as it was**: Windows-1252 and UTF-8/16 with or without
   BOM, CRLF, LF and even mixed line ends survive the round trip.
 - **You can stop halfway**: save with conflicts left and continue later without

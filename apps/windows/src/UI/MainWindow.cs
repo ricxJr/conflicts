@@ -73,8 +73,12 @@ namespace Conflictz.UI
             Background = Theme.Current.Brush(Theme.Current.Background);
             var handle = new WindowInteropHelper(this).Handle;
             if (handle == IntPtr.Zero) return;
-            int dark = Theme.Current.Dark ? 1 : 0;
+            int Ref(Color c) => c.R | c.G << 8 | c.B << 16;
+            int dark = Theme.Current.Dark ? 1 : 0, caption = Ref(Theme.Current.Surface), ink = Ref(Theme.Current.Text);
             DwmSetWindowAttribute(handle, 20, ref dark, 4);
+            // The title bar in the colors of the theme. Windows 10 does not know these two and ignores them.
+            DwmSetWindowAttribute(handle, 35, ref caption, 4);
+            DwmSetWindowAttribute(handle, 36, ref ink, 4);
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -98,7 +102,7 @@ namespace Conflictz.UI
 
         void OnSystemPreference(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
         {
-            if (e.Category == Microsoft.Win32.UserPreferenceCategory.General && settings.Theme == "system") Dispatcher.BeginInvoke((Action)(() => { Theme.Apply(settings); RefreshPainter(); }));
+            if (e.Category == Microsoft.Win32.UserPreferenceCategory.General && Theme.IdOf(settings) == "system") Dispatcher.BeginInvoke((Action)(() => { Theme.Apply(settings); RefreshPainter(); }));
         }
 
         void RestorePlacement()
@@ -464,7 +468,15 @@ namespace Conflictz.UI
         FrameworkElement BuildPane(Role role, bool movable)
         {
             var pane = new CodePane(w, role);
-            pane.CaretMoved += () => { if (lastPane != pane && pane.IsKeyboardFocused) lastPane = pane; caretMoved |= pane.Caret != default; UpdatePosition(); FitBars(page.ActualWidth); };
+            pane.CaretMoved += () =>
+            {
+                // Windows may hand the focus back to a panel whose file was just closed.
+                if (w == null) return;
+                if (lastPane != pane && pane.IsKeyboardFocused) lastPane = pane;
+                caretMoved |= pane.Caret != default;
+                UpdatePosition();
+                FitBars(page.ActualWidth);
+            };
             pane.HashCopied += () => Flash(Strings.T("copied"));
             panes.Add(pane);
             var header = new PaneHeader(this, role, movable) { Height = HeaderHeight };

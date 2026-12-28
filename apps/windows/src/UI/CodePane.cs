@@ -402,15 +402,15 @@ namespace Conflictz.UI
         /// Free space of a conflict where its authors are named: under the "use" button when
         /// there is a row for it, beside the button otherwise. Empty when there is none.
         /// </summary>
-        Rect AuthorArea(Segment s, int index)
+        internal Rect AuthorArea(Segment s, int index)
         {
             if (!s.IsConflict) return Rect.Empty;
             int first = Group.Map.FirstRow(index), count = Group.Map.RowCount(index), own = Math.Max(1, Group.Map.OwnRows(role, index));
             if (own >= count) return Rect.Empty;
             double height = Painter.RowHeight, below = RowY(first + own), right = ActualWidth - 8;
             if (!HasPill(s)) return new Rect(TextLeft, below, Math.Max(0, right - TextLeft), height);
-            // Two rows when there are: who and when, then what for.
-            if (own + 1 < count) return new Rect(TextLeft, below + height + 7, Math.Max(0, right - TextLeft), own + 3 < count ? height * 2 : height);
+            // Two rows when there are: who and when, then what for. With just two spare rows it takes the last one, never the next change.
+            if (own + 1 < count) return new Rect(TextLeft, Math.Min(below + height + 7, RowY(first + count) - height), Math.Max(0, right - TextLeft), own + 3 < count ? height * 2 : height);
             var pill = PillArea(s, index, out _);
             double x = pill.Right + 10;
             return pill.Y < below || right - x < 100 ? Rect.Empty : new Rect(x, pill.Y + (pill.Height - height) / 2, right - x, height);
@@ -485,14 +485,16 @@ namespace Conflictz.UI
         /// Right below the side's own lines, so it never covers the code being judged.
         /// Only when they fill the whole block does it go over the end of the first one.
         /// </summary>
-        Rect PillArea(Segment s, int index, out FormattedText label)
+        internal Rect PillArea(Segment s, int index, out FormattedText label)
         {
             label = Ui.Text(this, PillText(s), Theme.Current.UiSize - 1, Colors.Black, true);
             double height = Painter.RowHeight, width = Math.Max(20, Math.Min(ActualWidth - GutterWidth - 12, Math.Ceiling(label.WidthIncludingTrailingWhitespace) + 20));
             int first = Group.Map.FirstRow(index), count = Group.Map.RowCount(index), own = Math.Max(1, Group.Map.OwnRows(role, index));
             double top = RowY(first), bottom = RowY(first + count), below = RowY(first + own);
             bool free = own < count && below >= 0 && below + height <= ActualHeight;
-            return free ? new Rect(TextLeft, below + 2, width, Math.Min(height + 4, bottom - below - 4)) : new Rect(ActualWidth - width - 8, StickyTop(top, bottom) + 1, width, height - 2);
+            // With exactly two spare rows the second one belongs to the author.
+            double end = own + 2 == count ? below + height : bottom - 2;
+            return free ? new Rect(TextLeft, below + 2, width, Math.Min(height + 4, end - below - 2)) : new Rect(ActualWidth - width - 8, StickyTop(top, bottom) + 1, width, height - 2);
         }
 
         void PaintPill(DrawingContext dc, Segment s, int index)

@@ -56,6 +56,9 @@ array back. An open conflict has no lines in the result.
 | `MainWindow.cs`   | Window, toolbars, panel arrangement, saving                            |
 | `Overlays.cs`     | Dialogs, view menu, find, palette, settings, start page                |
 | `Controls.cs`     | Self-painting button, menus, split panel                               |
+| `Theme.cs`        | Colors and fonts in effect, readable contrast for every palette        |
+| `Palettes.cs`     | The colors of each ready-made theme                                    |
+| `ThemeCard.cs`    | Preview of a theme in the settings                                     |
 
 Panels in the same group share a `RowMap` and one scroll position, so they
 cannot drift apart. When the result sits below or above the sides it has rows of
