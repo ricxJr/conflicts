@@ -34,6 +34,7 @@ namespace Conflictz.Tests
 
         public UiHarness(string b = Base, string current = null, string incoming = null, string name = "result.js", Action<Settings> setup = null, Encoding encoding = null, double width = 1400, double height = 860, bool readOnly = false, string disk = null)
         {
+            Ui.MenusStayOpen = true;
             Directory.CreateDirectory(Folder);
             encoding = encoding ?? new UTF8Encoding(false);
             string Put(string file, string text) { string path = Path.Combine(Folder, file); File.WriteAllBytes(path, encoding.GetBytes(text)); return path; }

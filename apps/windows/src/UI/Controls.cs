@@ -322,6 +322,8 @@ namespace Conflictz.UI
         static Popup open;
         /// <summary>Content of the menu on screen, for the tests.</summary>
         public static FrameworkElement MenuContent => open?.Child as FrameworkElement;
+        /// <summary>Windows closes a menu when any other window gets activated. The tests open many at once and turn that off.</summary>
+        public static bool MenusStayOpen;
 
         public static void CloseMenu()
         {
@@ -335,7 +337,7 @@ namespace Conflictz.UI
             var frame = Box(content, t => t.Surface, t => Theme.Mix(t.Dim, t.Surface, 0.45), null, 8, new Thickness(6));
             var popup = new Popup
             {
-                Child = frame, PlacementTarget = anchor, StaysOpen = false, AllowsTransparency = true, Focusable = false,
+                Child = frame, PlacementTarget = anchor, StaysOpen = MenusStayOpen, AllowsTransparency = true, Focusable = false,
                 Placement = atMouse ? PlacementMode.MousePoint : PlacementMode.Bottom, VerticalOffset = atMouse ? 0 : 4,
             };
             if (alignRight) popup.Opened += (s, e) => popup.HorizontalOffset = anchor.RenderSize.Width - frame.ActualWidth;
