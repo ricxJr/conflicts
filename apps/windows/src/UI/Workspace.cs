@@ -322,6 +322,71 @@ namespace Conflictz.UI
             Document.Apply(Document.Segments.Where(s => s.IsUnresolved).Select(s => new KeyValuePair<int, Choice>(s.Id, choice)).ToList());
         }
 
+        // ---- Authors ----
+
+        LineCommit[] currentAuthors, incomingAuthors, currentRemovals, incomingRemovals;
+        /// <summary>Git is still finding out who wrote what.</summary>
+        public bool AuthorsPending;
+
+        public void SetAuthors(Side side, LineCommit[] lines, LineCommit[] removals)
+        {
+            if (side == Side.Current) { currentAuthors = lines; currentRemovals = removals; }
+            else { incomingAuthors = lines; incomingRemovals = removals; }
+            changeAuthors.Clear();
+        }
+
+        readonly Dictionary<(int, Side), List<LineCommit>> changeAuthors = new Dictionary<(int, Side), List<LineCommit>>();
+
+        public bool HasAuthors => currentAuthors != null || incomingAuthors != null;
+
+        LineCommit AuthorIn(Side side, int line)
+        {
+            var authors = side == Side.Current ? currentAuthors : incomingAuthors;
+            return authors != null && line >= 0 && line < authors.Length ? authors[line] : null;
+        }
+
+        /// <summary>Commit behind a line of a panel. Result lines answer with the side they came from.</summary>
+        public LineCommit AuthorOf(Role role, int line)
+        {
+            if (role == Role.Current) return AuthorIn(Side.Current, line);
+            if (role == Role.Incoming) return AuthorIn(Side.Incoming, line);
+            if (role == Role.Base || Document.Lines.Count == 0) return null;
+            int index = Document.SegmentAt(line), offset = line - Document.ResultStart(index);
+            var s = Document.Segments[index];
+            if (s.Kind == SegmentKind.Manual) return null;
+            if (s.Kind == SegmentKind.Stable) return AuthorIn(Side.Current, s.CurrentStart + offset) ?? AuthorIn(Side.Incoming, s.IncomingStart + offset);
+            switch (s.Choice)
+            {
+                case Choice.Current: return AuthorIn(Side.Current, s.CurrentStart + offset);
+                case Choice.Incoming: return AuthorIn(Side.Incoming, s.IncomingStart + offset);
+                case Choice.CurrentIncoming: return offset < s.CurrentCount ? AuthorIn(Side.Current, s.CurrentStart + offset) : AuthorIn(Side.Incoming, s.IncomingStart + offset - s.CurrentCount);
+                case Choice.IncomingCurrent: return offset < s.IncomingCount ? AuthorIn(Side.Incoming, s.IncomingStart + offset) : AuthorIn(Side.Current, s.CurrentStart + offset - s.IncomingCount);
+                default: return null;
+            }
+        }
+
+        /// <summary>
+        /// Commits that made this side what it is in a change, most lines first. Lines the side
+        /// left as they were don't count; for a removal, it is whoever removed them.
+        /// </summary>
+        public List<LineCommit> AuthorsOf(Segment s, Side side, out bool removed)
+        {
+            removed = s.Count(side) == 0;
+            if (changeAuthors.TryGetValue((s.Id, side), out var known)) return known;
+            var found = new List<LineCommit>();
+            if (removed)
+            {
+                var removals = side == Side.Current ? currentRemovals : incomingRemovals;
+                if (removals != null) for (int i = 0; i < s.BaseCount; i++) if (s.BaseStart + i < removals.Length) found.Add(removals[s.BaseStart + i]);
+            }
+            else
+            {
+                foreach (var hunk in LineDiff.Compute(Document.Input.BaseLines(s), Document.Input.SideLines(s, side)))
+                    for (int i = hunk.BStart; i < hunk.BEnd; i++) found.Add(AuthorIn(side, s.Start(side) + i));
+            }
+            return changeAuthors[(s.Id, side)] = found.Where(c => c != null).GroupBy(c => c.Sha).OrderByDescending(g => g.Count()).Select(g => g.First()).ToList();
+        }
+
         // ---- Texts and highlights ----
 
         public IReadOnlyList<string> LinesOf(Role role)

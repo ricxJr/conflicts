@@ -24,7 +24,7 @@ namespace Conflictz.UI
         readonly Dictionary<string, Action> commands;
         Session session;
         Workspace w;
-        bool closeConfirmed, formatChanged, openedFromHome, shortBars;
+        bool closeConfirmed, formatChanged, openedFromHome, shortBars, caretMoved;
         string layoutShown, textShown, themeShown;
 
         /// <summary>What the process returns to git: 0 only after a save with nothing left open.</summary>
@@ -164,6 +164,7 @@ namespace Conflictz.UI
             formatChanged = false;
             git = null;
             layoutShown = null;
+            caretMoved = false;
             Title = session.Cli.Title ?? Path.GetFileName(session.ResultPath) + " - conflictz";
             if (session.IsDeletion) { ShowDeletion(); LoadGit(); return; }
             if (session.IsBinary) { ShowBinary(); LoadGit(); return; }
@@ -205,7 +206,32 @@ namespace Conflictz.UI
                 SetNames();
                 foreach (var header in headers.Values) header.Update();
                 w.Update();
+                LoadAuthors(loading, w, git);
             })));
+        }
+
+        /// <summary>
+        /// Asks git who wrote the lines of each side. Works on copies: the text on screen is
+        /// matched to the version git knows, so partly resolved files are fine too.
+        /// </summary>
+        void LoadAuthors(Session loading, Workspace target, GitContext context)
+        {
+            var input = target.Document.Input;
+            target.AuthorsPending = true;
+            var sides = new[] { Side.Current, Side.Incoming }.Select(side => Task.Run(() =>
+            {
+                string revision = side == Side.Current ? context.CurrentRevision : context.IncomingRevision;
+                var lines = Blame.Lines(context, revision, loading.ResultPath, side == Side.Current ? input.Current : input.Incoming);
+                bool gone = input.Segments.Any(s => s.Kind == SegmentKind.Change && s.BaseCount > 0 && s.Touches(side) && s.Count(side) == 0);
+                var removals = gone ? Blame.Removals(context, revision, loading.ResultPath, input.Base) : null;
+                Dispatcher.BeginInvoke((Action)(() =>
+                {
+                    if (w != target) return;
+                    target.SetAuthors(side, lines, removals);
+                    target.Update();
+                }));
+            })).ToArray();
+            Task.WhenAll(sides).ContinueWith(_ => Dispatcher.BeginInvoke((Action)(() => { target.AuthorsPending = false; if (w == target) target.Update(); })));
         }
 
         static bool IsGeneric(string label) => string.IsNullOrWhiteSpace(label) || new[] { "HEAD", "LOCAL", "REMOTE", "CURRENT", "INCOMING", "OURS", "THEIRS", "ATUAL", "RECEBIDO" }.Contains(label.Trim().ToUpperInvariant());
@@ -346,7 +372,9 @@ namespace Conflictz.UI
             double left = width - edges - 17 - Natural(state) - buttons;
             double place = Math.Max(position.MinWidth, position.NaturalWidth);
             position.Visibility = left >= place + 10 ? Visibility.Visible : Visibility.Collapsed;
-            hint.Visibility = left >= place + Natural(hint) + 40 ? Visibility.Visible : Visibility.Hidden;
+            // An author's line may be cut at the end; the shortcuts only make sense whole.
+            double room = left - place - 40;
+            hint.Visibility = room >= Natural(hint) || (hint.ToolTip != null && room >= 160) ? Visibility.Visible : Visibility.Hidden;
         }
 
         /// <summary>Width of a label's whole text, whatever room it has now.</summary>
@@ -436,7 +464,8 @@ namespace Conflictz.UI
         FrameworkElement BuildPane(Role role, bool movable)
         {
             var pane = new CodePane(w, role);
-            pane.CaretMoved += () => { if (lastPane != pane && pane.IsKeyboardFocused) lastPane = pane; UpdatePosition(); };
+            pane.CaretMoved += () => { if (lastPane != pane && pane.IsKeyboardFocused) lastPane = pane; caretMoved |= pane.Caret != default; UpdatePosition(); FitBars(page.ActualWidth); };
+            pane.HashCopied += () => Flash(Strings.T("copied"));
             panes.Add(pane);
             var header = new PaneHeader(this, role, movable) { Height = HeaderHeight };
             headers[role] = header;
@@ -552,7 +581,6 @@ namespace Conflictz.UI
                 state.Foreground = theme.Brush(left == 0 ? theme.Ok : theme.Danger);
                 statusDot.Background = state.Foreground;
             }
-            hint.Text = total == 0 || w.ReadOnly ? "" : Strings.T("status.hint", Keys.Show(Keys.For(settings, "accept-left")), Keys.Show(Keys.For(settings, "accept-right")), Keys.Show(Keys.For(settings, "next")));
             encoding.Text = EncodingName(session.Format.Encoding);
             bool mixed = session.Format.MixedSources.Count > 0;
             eol.Text = mixed ? Strings.T("status.mixed") : session.Format.Eol.ToString().ToUpperInvariant();
@@ -572,6 +600,11 @@ namespace Conflictz.UI
             if (lastPane == null || position == null) return;
             var caret = lastPane.Caret;
             position.Text = Strings.T("status.pos", caret.Line + 1, caret.Column + 1);
+            // Once a line is picked, who wrote it says more than the shortcuts.
+            var author = caretMoved ? w.AuthorOf(lastPane.Role, caret.Line) : null;
+            string keys = w.Document.ConflictCount == 0 || w.ReadOnly ? "" : Strings.T("status.hint", Keys.Show(Keys.For(settings, "accept-left")), Keys.Show(Keys.For(settings, "accept-right")), Keys.Show(Keys.For(settings, "next")));
+            hint.Text = author == null ? keys : Authors.Line(author);
+            hint.ToolTip = author == null ? null : Ui.Tooltip(Authors.Details(author));
         }
 
         /// <summary>Shows a short message in the status bar for a moment.</summary>
@@ -637,7 +670,7 @@ namespace Conflictz.UI
                 ["accept-all-current"] = () => ConfirmUseAll(Side.Current), ["accept-all-incoming"] = () => ConfirmUseAll(Side.Incoming),
                 ["swap-sides"] = Swap, ["layout-columns"] = () => settings.ResultPosition = "columns", ["layout-bottom"] = () => settings.ResultPosition = "bottom",
                 ["toggle-base"] = () => settings.ShowBase = !settings.ShowBase, ["toggle-removed"] = () => settings.ShowRemoved = !settings.ShowRemoved,
-                ["toggle-list"] = ToggleList, ["toggle-changes-only"] = () => settings.OnlyChanges = !settings.OnlyChanges,
+                ["toggle-list"] = ToggleList, ["toggle-authors"] = () => settings.ShowAuthors = !settings.ShowAuthors, ["toggle-changes-only"] = () => settings.OnlyChanges = !settings.OnlyChanges,
                 ["toggle-whitespace"] = () => settings.IgnoreWhitespace = !settings.IgnoreWhitespace, ["toggle-render-whitespace"] = () => settings.ShowWhitespace = !settings.ShowWhitespace,
                 ["find"] = ShowFind, ["palette"] = ShowPalette, ["open-settings"] = ShowSettings,
                 ["save"] = () => Save(false), ["save-close"] = () => Save(true), ["cancel"] = CancelFile,
@@ -911,8 +944,8 @@ namespace Conflictz.UI
             commit.Visibility = info == null || info.ShortSha == name.Text ? Visibility.Collapsed : Visibility.Visible;
             if (info != null)
             {
-                commit.Text = info.ShortSha + "  " + info.Subject;
-                commit.Tip(Strings.T("commit.tip", info.Subject, info.Author, info.Date, info.ShortSha));
+                commit.Text = Strings.T("commit.last", info.ShortSha + "  " + info.Subject);
+                commit.Tip(Strings.T("commit.tip", info.Subject, info.Author, info.Date, info.ShortSha, name.Text));
             }
             if (all != null)
             {

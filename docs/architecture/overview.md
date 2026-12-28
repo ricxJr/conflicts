@@ -40,6 +40,7 @@ array back. An open conflict has no lines in the result.
 | `TextFile.cs`    | Decode, choose the output format three-way, encode, write atomically   |
 | `Session.cs`     | Where the three versions come from: arguments, git index or markers    |
 | `Git.cs`         | Fixed-argument git calls: side names, index versions, conflicted files |
+| `Blame.cs`       | Who wrote or removed each line, matched to the text on screen          |
 | `Integration.cs` | Install, git configuration, Explorer menu                              |
 | `Settings.cs`    | `%APPDATA%\conflictz\settings.json`, keeping keys it does not know    |
 

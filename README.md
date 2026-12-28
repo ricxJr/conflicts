@@ -25,6 +25,9 @@ external merge tool.
 - **Suggestions**: when the two sides changed different words of a line,
   neighbouring lines or only whitespace, it shows the combined text. _Solve easy
   ones_ applies them all; `Ctrl+Z` brings everything back.
+- **You see who wrote what**: each conflict names the author, date and commit of
+  the lines on each side, and even who removed the ones that are gone. Click any
+  line to see its author, or show them all with `Ctrl+B`.
 - **Each side has a color** that follows its lines into the result, so you
   always see where a line came from.
 - **You decide where things go**: swap the sides, drag panels by their title,
@@ -86,6 +89,7 @@ Guides per client: [Git](docs/integrations/git.md) ·
 | Decide again                     | `Alt+0`                 |
 | Solve the easy ones              | `Ctrl+E`                |
 | Swap sides                       | `Ctrl+I`                |
+| Author of each line              | `Ctrl+B`                |
 | Result in line / below           | `Ctrl+1` / `Ctrl+2`     |
 | Undo / redo (text and decisions) | `Ctrl+Z` / `Ctrl+Y`     |
 | Find, next match                 | `Ctrl+F`, `F3`          |

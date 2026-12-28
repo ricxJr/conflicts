@@ -180,3 +180,17 @@ folders, git tool name and menu entry.
 and saved in the new one. Installing replaces the old Explorer entry and the git
 setting, but does not remove the old program. Earlier decisions in this file
 keep the name they were written with.
+
+## ADR-021 — Authors come from the lines, not from the branch
+
+**Decision:** every conflict names who wrote the lines of each side, using
+`git blame` on the exact versions being merged (`HEAD` and `MERGE_HEAD`,
+`REBASE_HEAD`, `CHERRY_PICK_HEAD`, the parent of `REVERT_HEAD` or the stash).
+Removed lines are traced with `git blame --reverse`. The last commit of a branch
+stays in the panel title, labelled as such.
+**Rationale:** the last commit of a branch is usually by someone who never
+touched the lines in conflict, so showing it as the author misled people.
+**Consequences:** blame runs in the background and nothing waits for it (1 s for
+6,000 lines and 3,000 commits). Its output is matched to the text on screen by
+diff, so partly resolved files keep their authors and typed lines have none.
+After a squash merge git only knows who squashed.

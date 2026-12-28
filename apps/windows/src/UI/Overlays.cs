@@ -126,6 +126,7 @@ namespace Conflictz.UI
                 Ui.Check(Strings.T("view.base"), settings.ShowBase, on => { settings.ShowBase = on; FillOrder(null); }, "check-base"),
                 Ui.Check(Strings.T("view.removed"), settings.ShowRemoved, on => settings.ShowRemoved = on, "check-removed"),
                 Section(Strings.T("view.text")),
+                Ui.Check(Strings.T("view.authors"), settings.ShowAuthors, on => settings.ShowAuthors = on, "check-authors"),
                 Ui.Check(Strings.T("view.only"), settings.OnlyChanges, on => settings.OnlyChanges = on, "check-only"),
                 Ui.Check(Strings.T("view.ignorews"), settings.IgnoreWhitespace, on => settings.IgnoreWhitespace = on, "check-ignorews"),
                 Ui.Check(Strings.T("view.showws"), settings.ShowWhitespace, on => settings.ShowWhitespace = on, "check-showws"),
