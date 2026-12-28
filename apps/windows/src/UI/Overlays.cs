@@ -272,8 +272,16 @@ namespace Conflictz.UI
                 body.Children.Clear();
                 capturingKeys = false;
                 foreach (var tab in tabs) tab.Active = AutomationProperties.GetAutomationId(tab) == "tab-" + name;
-                foreach (var element in SettingsPage(name, () => Open(name))) body.Children.Add(element);
+                foreach (var element in SettingsPage(name, () => Refresh(name))) body.Children.Add(element);
                 scroll.ScrollToTop();
+            }
+            // Rebuilds the page in place: jumping to the top would lose what was just clicked.
+            void Refresh(string name)
+            {
+                double at = scroll.VerticalOffset;
+                Open(name);
+                scroll.UpdateLayout();
+                scroll.ScrollToVerticalOffset(at);
             }
             foreach (string name in new[] { "look", "editor", "behavior", "keys", "integration" })
                 tabs.Add(new FlatButton(Strings.T("set." + name), null, ButtonKind.Quiet, () => Open(name), null, "tab-" + name) { LeftAligned = true, HorizontalAlignment = HorizontalAlignment.Stretch });
@@ -330,16 +338,23 @@ namespace Conflictz.UI
             switch (name)
             {
                 case "look":
-                    yield return Field(Strings.T("set.theme"), Ui.Choice(Options("system", Strings.T("theme.system"), "light", Strings.T("theme.light"), "dark", Strings.T("theme.dark"), "high-contrast", Strings.T("theme.high-contrast"), "custom", Strings.T("theme.custom")),
-                        settings.Theme, v => { settings.Theme = v; refresh(); }, "theme"));
                     yield return Field(Strings.T("set.language"), Ui.Choice(Options("pt-br", "Português (Brasil)", "en", "English"), settings.Language, v => { settings.Language = v; ShowSettings("look"); }, "language"));
                     yield return Field(Strings.T("set.uifont"), Ui.Choice(FontOptions(false), settings.UiFont, v => settings.UiFont = v, "ui-font"));
                     yield return Field(Strings.T("set.uisize"), Ui.Number(settings.UiFontSize, 10, 22, v => settings.UiFontSize = v, "ui-size"));
-                    if (settings.Theme != "custom") break;
-                    yield return Section(Strings.T("set.colors"));
-                    foreach (string token in Theme.CustomTokens) yield return ColorField(token);
-                    var reset = new FlatButton(Strings.T("set.reset"), null, ButtonKind.Plain, () => { settings.ResetCustomColors(); refresh(); }) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 14, 0, 0) };
-                    yield return reset;
+                    var cards = new List<ThemeCard>();
+                    yield return Heading(Strings.T("set.theme"));
+                    yield return ThemeCards(cards, refresh, new[] { "system" }.Concat(Palettes.All.Where(p => p.Name == null).Select(p => p.Id)).Concat(new[] { "custom" }));
+                    if (Theme.IdOf(settings) == "custom")
+                    {
+                        yield return Heading(Strings.T("set.colors"));
+                        foreach (string token in Theme.CustomTokens) yield return ColorField(token);
+                        yield return new FlatButton(Strings.T("set.reset"), null, ButtonKind.Plain, () => { settings.ResetCustomColors(); refresh(); }) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 14, 0, 0) };
+                    }
+                    foreach (bool dark in new[] { true, false })
+                    {
+                        yield return Heading(Strings.T(dark ? "set.themes.dark" : "set.themes.light"));
+                        yield return ThemeCards(cards, refresh, Palettes.All.Where(p => p.Name != null && p.Dark == dark).Select(p => p.Id));
+                    }
                     break;
                 case "editor":
                     yield return Field(Strings.T("set.font"), Ui.Choice(FontOptions(true), settings.EditorFont, v => settings.EditorFont = v, "code-font"));
@@ -377,6 +392,36 @@ namespace Conflictz.UI
                     foreach (var element in IntegrationRows(refresh)) yield return element;
                     break;
             }
+        }
+
+        /// <summary>Title of a group in a settings page, lined up with its fields.</summary>
+        static FrameworkElement Heading(string text)
+        {
+            var label = Section(text);
+            label.Margin = new Thickness(0, 20, 0, 8);
+            return label;
+        }
+
+        /// <summary>Themes to click. The cards of all groups share a list, so that only one of them looks chosen.</summary>
+        FrameworkElement ThemeCards(List<ThemeCard> all, Action refresh, IEnumerable<string> ids)
+        {
+            var panel = new WrapPanel();
+            foreach (string id in ids)
+            {
+                var card = new ThemeCard(id, Palettes.Find(id)?.Title ?? Strings.T("theme." + id),
+                    () => id == "system" ? new[] { Theme.Create("light", settings), Theme.Create("dark", settings) } : new[] { Theme.Create(id, settings) },
+                    () =>
+                    {
+                        // The custom theme brings its color fields along.
+                        bool fields = (Theme.IdOf(settings) == "custom") != (id == "custom");
+                        settings.Theme = id;
+                        if (fields) { refresh(); return; }
+                        foreach (var other in all) other.Active = other.Id == id;
+                    }) { Active = Theme.IdOf(settings) == id };
+                all.Add(card);
+                panel.Children.Add(card);
+            }
+            return panel;
         }
 
         static Dictionary<string, int> ParseTabs(string text)

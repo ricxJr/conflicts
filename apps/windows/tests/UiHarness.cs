@@ -45,6 +45,8 @@ namespace Conflictz.Tests
             Settings = Settings.InMemory();
             Settings.Language = "pt-br";
             Settings.Theme = "light";
+            // Most tests talk about three panels in line; the ones about the default layout ask for it.
+            Settings.ResultPosition = "columns";
             setup?.Invoke(Settings);
             Window = new MainWindow(Settings, Session.Open(cli)) { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, WindowState = WindowState.Normal, Left = -20000, Top = 0, Width = width, Height = height };
             Window.SourceInitialized += (s, e) => ((HwndSource)PresentationSource.FromVisual(Window)).AddHook(AllowAnySize);
@@ -85,6 +87,7 @@ namespace Conflictz.Tests
         public CodePane Pane(Role role) => All<CodePane>(Window).Single(p => p.Role == role);
         public IEnumerable<CodePane> Panes => All<CodePane>(Window).OrderBy(p => X(p));
         public double X(Visual visual) => visual.TransformToAncestor(Window).Transform(new Point()).X;
+        public double Y(Visual visual) => visual.TransformToAncestor(Window).Transform(new Point()).Y;
         public FlatButton Button(string id) => All<FlatButton>(Window).FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == id && b.IsVisible);
 
         public void Click(string id)

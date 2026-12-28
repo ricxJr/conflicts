@@ -108,6 +108,17 @@ namespace Conflictz.Tests
             File.Delete(path);
         }
 
+        [Test] static void NewDefaultsNeverReplaceAChoice()
+        {
+            var fresh = Settings.InMemory();
+            Check.True(fresh.ResultPosition == "bottom" && fresh.ShowWhitespace, "result below, spaces and tabs visible");
+            string path = Path.GetTempFileName();
+            File.WriteAllText(path, "{\"resultPosition\":\"columns\",\"renderWhitespace\":false}");
+            var chosen = Settings.Load(path);
+            Check.True(chosen.ResultPosition == "columns" && !chosen.ShowWhitespace, "what the person picked stays");
+            File.Delete(path);
+        }
+
         [Test] static void BrokenSettingsFallBackToDefaults()
         {
             string path = Path.GetTempFileName();

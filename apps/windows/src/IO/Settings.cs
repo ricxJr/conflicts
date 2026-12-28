@@ -80,7 +80,8 @@ namespace Conflictz.IO
 
         // ---- Appearance ----
 
-        public string Theme { get => OneOf(Get("theme", "system"), "system", "light", "dark", "high-contrast", "custom"); set => Set("theme", value); }
+        /// <summary>"system", "custom" or the id of a palette. One this version does not have shows as "system" (see Theme.IdOf).</summary>
+        public string Theme { get => Get("theme", "system"); set => Set("theme", value); }
         public string Language
         {
             get => OneOf(Get("language", System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "pt" ? "pt-br" : "en"), "en", "pt-br");
@@ -117,8 +118,8 @@ namespace Conflictz.IO
             }
             set => Set("panelOrder", value.Cast<object>().ToList());
         }
-        /// <summary>"columns" keeps the result among the others; "bottom"/"top" give it the full width.</summary>
-        public string ResultPosition { get => OneOf(Get("resultPosition", "columns"), "columns", "bottom", "top"); set => Set("resultPosition", value); }
+        /// <summary>"bottom"/"top" give the result the full width; "columns" keeps it among the others.</summary>
+        public string ResultPosition { get => OneOf(Get("resultPosition", "bottom"), "bottom", "columns", "top"); set => Set("resultPosition", value); }
         public bool ShowBase { get => Get("showBasePanel", false); set => Set("showBasePanel", value); }
         /// <summary>Show the base lines each side removed, inline and in red.</summary>
         public bool ShowRemoved { get => Get("showRemovedLines", false); set => Set("showRemovedLines", value); }
@@ -133,7 +134,7 @@ namespace Conflictz.IO
 
         public bool OnlyChanges { get => Get("hideUnchangedRegions", false); set => Set("hideUnchangedRegions", value); }
         public bool IgnoreWhitespace { get => Get("ignoreWhitespace", false); set => Set("ignoreWhitespace", value); }
-        public bool ShowWhitespace { get => Get("renderWhitespace", false); set => Set("renderWhitespace", value); }
+        public bool ShowWhitespace { get => Get("renderWhitespace", true); set => Set("renderWhitespace", value); }
         public int TabSize { get => Number("tabSize", 4, 1, 16); set => Set("tabSize", (double)value); }
 
         public Dictionary<string, int> TabSizes

@@ -39,9 +39,15 @@ A test checks that both exist and take the same parameters.
 `MainWindow.BuildCommands` and a `cmd.<id>` text. It then shows up in the palette
 and in the shortcut settings; a default shortcut is optional (`Keys.Defaults`).
 
-**A color.** Add the field to `Theme` and to the three built-in themes. To let
-people change it, list its token in `Theme.CustomTokens` and `Theme.Token`, read
-it in `CustomTheme` and add a `color.<token>` text. The tests check contrast.
+**A theme.** Add a line to `Palettes.All` with the colors its authors published,
+in the order explained there. It shows up in the settings by itself. Colors too
+faint for text are adjusted on their own; the tests check the contrast and that
+the two sides, conflicts and resolved lines never look alike.
+
+**A color.** Add the field to `Theme`, a column to every line of `Palettes.All`
+and read it in `Theme.From`. To let people change it, list its token in
+`Theme.CustomTokens` and `Theme.Token`, read it in `CustomTheme` and add a
+`color.<token>` text.
 
 **Syntax highlighting.** Languages are table entries in
 `apps/windows/src/UI/Highlighter.cs`.
