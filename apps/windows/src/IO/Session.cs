@@ -30,12 +30,15 @@ namespace Conflictz.IO
         public bool DeletedInCurrent;
         /// <summary>No markers left and not equal to any version: someone already finished this by hand.</summary>
         public bool LooksFinished;
+        /// <summary>The working file has pieces of markers but no complete block: edited, and not finished.</summary>
+        public bool LooksBroken;
         /// <summary>Labels already used by the markers in the file.</summary>
         public string CurrentMarker, IncomingMarker;
         /// <summary>Lines of the two sides that look like markers but are legitimate text.</summary>
         public HashSet<string> OwnMarkers = new HashSet<string>();
         /// <summary>The input was rebuilt from a partly resolved file, so its sides are not the original ones.</summary>
         public bool Continues;
+        TextFile working;
         string diskHash;
         bool backedUp;
 
@@ -44,7 +47,9 @@ namespace Conflictz.IO
             var session = new Session { Cli = cli, ResultPath = Path.GetFullPath(cli.Result) };
             var stages = cli.SingleFile ? Git.ReadStages(session.ResultPath) : null;
             session.NeedsGitAdd = stages != null;
-            if (stages != null && (stages.Current == null || stages.Incoming == null))
+            // A file renamed on both sides has a single version in git, yet its text on disk is in conflict.
+            bool marked = stages != null && File.Exists(session.ResultPath) && Markers.Find(Merger.SplitLines(TextFile.Read(session.ResultPath).Text)).Count > 0;
+            if (stages != null && (stages.Current == null || stages.Incoming == null) && !marked)
             {
                 session.IsDeletion = true;
                 session.DeletedInCurrent = stages.Current == null;
@@ -52,7 +57,9 @@ namespace Conflictz.IO
                 return session;
             }
 
-            var result = TextFile.Read(session.ResultPath);
+            if (stages != null && (stages.Current == null || stages.Incoming == null)) stages = null;
+
+            var result = session.working = TextFile.Read(session.ResultPath);
             session.diskHash = TextFile.Hash(result.Bytes);
             var lines = Merger.SplitLines(result.Text);
             var blocks = Markers.Find(lines);
@@ -83,7 +90,7 @@ namespace Conflictz.IO
                 session.Format.MixedSources.Clear();
             }
             if (session.IsBinary) return session;
-            session.Input.MarkersShowBase = result.Text.Contains("\n||||||| ");
+            session.SetMarkerStyle(blocks);
             return session;
         }
 
@@ -97,18 +104,39 @@ namespace Conflictz.IO
             foreach (var side in new[] { Input.Current, Input.Incoming }) OwnMarkers.UnionWith(side.Where(Markers.IsMarker));
             if (!marked)
             {
-                var versions = new[] { Current.Text, Incoming.Text, Base?.Text, With(Input, Choice.Current), "" };
-                LooksFinished = !result.IsBinary && !versions.Contains(result.Text);
+                var versions = new List<string> { Current.Text, Incoming.Text, Base?.Text, "" };
+                // Without conflicts there is a single possible merge, and git has probably written it already.
+                if (!Input.Segments.Any(s => s.IsConflict)) versions.Add(With(Input, Choice.Current));
+                if (result.IsBinary || versions.Contains(result.Text)) return;
+                LooksBroken = Merger.SplitLines(result.Text).Any(l => Markers.IsMarker(l) && !OwnMarkers.Contains(l));
+                LooksFinished = !LooksBroken;
                 return;
             }
             // Compared as bytes, like git does: encodings and byte order marks may differ between the versions.
             var raw = Merger.Analyze(Base == null ? null : TextFile.RawText(Base.Bytes), TextFile.RawText(Current.Bytes), TextFile.RawText(Incoming.Bytes));
             bool untouched = Markers.Describes(Merger.SplitLines(TextFile.RawText(result.Bytes)),
                 Merger.SplitLines(With(raw, Choice.Current)), Merger.SplitLines(With(raw, Choice.Incoming)));
-            if (untouched) return;
+            if (!untouched) ContinueFromFile();
+        }
+
+        /// <summary>Works on the file as it is on disk instead of on the original versions.</summary>
+        public void ContinueFromFile()
+        {
             Continues = true;
-            string text = Current.Encoding == Incoming.Encoding ? result.Text : TextFile.DecodeByLine(result.Bytes);
-            Input = Merger.FromMarkers(Merger.SplitLines(text), Base?.Text, Current.Text, Incoming.Text);
+            LooksBroken = false;
+            // Git pastes bytes of both sides; only then can lines of one file have different encodings.
+            // UTF-16 is never pasted, and cannot be cut at line breaks.
+            bool pasted = Current.Encoding != Incoming.Encoding && (working.Encoding == TextEncoding.Utf8 || working.Encoding == TextEncoding.Utf8Bom || working.Encoding == TextEncoding.Ansi);
+            var lines = Merger.SplitLines(pasted ? TextFile.DecodeByLine(working.Bytes) : working.Text);
+            Input = Merger.FromMarkers(lines, Base?.Text, Current.Text, Incoming.Text);
+            SetMarkerStyle(Markers.Find(lines));
+        }
+
+        /// <summary>Conflicts left open go back to the file the way they came.</summary>
+        void SetMarkerStyle(List<Markers.Block> blocks)
+        {
+            Input.MarkersShowBase = blocks.Any(b => b.Bar >= 0);
+            if (blocks.Count > 0) Input.MarkerSize = blocks[0].Size;
         }
 
         /// <summary>The automatic merge with every open conflict answered the same way.</summary>
@@ -125,6 +153,14 @@ namespace Conflictz.IO
             FileWriter.Write(ResultPath, bytes, backup && !Cli.NoBackup && !backedUp);
             backedUp = true;
             diskHash = TextFile.Hash(bytes);
+        }
+
+        /// <summary>The surviving file on disk still has pieces of conflict markers in it.</summary>
+        public bool SurvivorHasMarkers()
+        {
+            if (!File.Exists(ResultPath)) return false;
+            var own = new HashSet<string>(Survivor == null ? new string[0] : Merger.SplitLines(TextFile.Decode(Survivor).Text).Where(Markers.IsMarker));
+            return Merger.SplitLines(TextFile.Read(ResultPath).Text).Any(l => Markers.IsMarker(l) && !own.Contains(l));
         }
 
         /// <summary>Keeps a file the other side deleted: as it is on disk, or as that side had it.</summary>

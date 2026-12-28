@@ -98,6 +98,7 @@ namespace Conflictz.Engine
         public bool HasBase;
         /// <summary>The file came with diff3 markers, so open conflicts are written back the same way.</summary>
         public bool MarkersShowBase;
+        public int MarkerSize = 7;
         public Segment[] Segments;
 
         public string[] BaseLines(Segment s) => Slice(Base, s.BaseStart, s.BaseCount);
@@ -213,13 +214,19 @@ namespace Conflictz.Engine
         /// </summary>
         public static MergeInput FromMarkers(IList<string> lines, string baseText, string currentText, string incomingText)
         {
-            Func<Side, string[], bool> belongs = null;
+            Func<Side, string[], string, string, int> fit = null;
             if (currentText != null && incomingText != null)
             {
                 string c = "\n" + currentText + "\n", i = "\n" + incomingText + "\n";
-                belongs = (side, part) => part.Length == 0 || (side == Side.Current ? c : i).Contains("\n" + string.Join("\n", part) + "\n");
+                fit = (side, part, before, after) =>
+                {
+                    string text = side == Side.Current ? c : i, own = "\n" + string.Concat(part.Select(l => l + "\n"));
+                    if (!text.Contains(own)) return 0;
+                    // Matching together with its neighbours tells apart readings that would both do on their own.
+                    return 1 + (before == null ? (text.StartsWith(own) ? 1 : 0) : text.Contains("\n" + before + own) ? 1 : 0) + (after == null ? (text.EndsWith(own) ? 1 : 0) : text.Contains(own + after + "\n") ? 1 : 0);
+                };
             }
-            var blocks = Markers.Find(lines, belongs);
+            var blocks = Markers.Find(lines, fit);
             var current = new List<string>();
             var incoming = new List<string>();
             var spots = new List<Segment>();

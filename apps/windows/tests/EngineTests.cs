@@ -223,6 +223,27 @@ namespace Conflictz.Tests
             Check.Equal(c, string.Join("\n", input.Current)); Check.Equal(i, string.Join("\n", input.Incoming));
         }
 
+        [Test] static void PlacesAnUnderlineAtTheEdgeOfABlock()
+        {
+            // Both readings match some text of each side; only the neighbours tell which one is right.
+            string c = "p\nx\n=======\nq\ny\n", i = "p\ny\nq\n=======\ny\n";
+            var input = FromFile("p\n<<<<<<< x\nx\n=======\n=======\ny\n>>>>>>> y\nq\n", null, c, i);
+            var s = input.Segments.Single(x => x.IsConflict);
+            Check.Lines(new[] { "x", "=======" }, input.SideLines(s, Side.Current));
+            Check.Lines(new[] { "y" }, input.SideLines(s, Side.Incoming));
+        }
+
+        [Test] static void ReadsAndWritesLongerMarkers()
+        {
+            string open = new string('<', 12), middle = new string('=', 12), close = new string('>', 12);
+            string text = $"a\n{open} x\nT\n=======\n{middle}\nU\n{close} y\nb\n";
+            var input = FromFile(text);
+            Check.Lines(new[] { "T", "=======" }, input.SideLines(input.Segments.Single(s => s.IsConflict), Side.Current));
+            input.MarkerSize = Markers.Find(text.Split('\n')).Single().Size;
+            Check.Equal(text, new MergeDocument(input).Export("x", "y"));
+            Check.True(Markers.IsMarker(open + " x") && !Markers.IsMarker("<<<<<<") && !Markers.IsMarker("<<<<<<<x"), "7 or more, then a blank");
+        }
+
         /// <summary>Whatever git writes for a fresh conflict must be recognised as untouched; any edit must not.</summary>
         [Test] static void RecognisesWhatGitLeavesBehind()
         {

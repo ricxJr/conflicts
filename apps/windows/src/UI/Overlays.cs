@@ -579,11 +579,16 @@ namespace Conflictz.UI
             var text = Ui.Label(session.Survivor == null ? Strings.T("deleted.both") : Strings.T("deleted.text", Label(gone), Label(kept)), Ui.Dim, 1, false, true);
             text.Margin = new Thickness(0, 6, 0, 18);
             column.Children.Add(text);
-            void Settle(bool keep)
+            void Settle(bool keep, bool sure = false)
             {
                 bool done;
                 try
                 {
+                    if (keep && !sure && session.SurvivorHasMarkers())
+                    {
+                        ShowDialog(Strings.T("dlg.stray.title"), Strings.T("deleted.stray"), new DialogButton(Strings.T("cancel"), ButtonKind.Primary, null, "keep"), new DialogButton(Strings.T("deleted.keep"), ButtonKind.Plain, () => Settle(true, true), "keep-anyway"));
+                        return;
+                    }
                     if (keep) session.KeepSurvivor();
                     done = keep ? Git.Add(session.ResultPath) : Git.Remove(session.ResultPath);
                 }

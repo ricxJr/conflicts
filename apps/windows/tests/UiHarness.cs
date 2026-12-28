@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -30,7 +32,7 @@ namespace Conflictz.Tests
         public Workspace W => Window.Workspace;
         public string ResultPath => Path.Combine(Folder, "result.js");
 
-        public UiHarness(string b = Base, string current = null, string incoming = null, string name = "result.js", Action<Settings> setup = null, Encoding encoding = null, double width = 1400, double height = 860, bool readOnly = false)
+        public UiHarness(string b = Base, string current = null, string incoming = null, string name = "result.js", Action<Settings> setup = null, Encoding encoding = null, double width = 1400, double height = 860, bool readOnly = false, string disk = null)
         {
             Directory.CreateDirectory(Folder);
             encoding = encoding ?? new UTF8Encoding(false);
@@ -38,14 +40,27 @@ namespace Conflictz.Tests
             var cli = new Cli { Current = Put("local", current ?? Current), Incoming = Put("remote", incoming ?? Incoming), CurrentLabel = "main", IncomingLabel = "feature/credit", ReadOnly = readOnly };
             if (b != null) cli.Base = Put("base", b);
             cli.Result = Path.Combine(Folder, name);
-            if (!File.Exists(cli.Result)) File.WriteAllBytes(cli.Result, encoding.GetBytes(current ?? Current));
+            if (!File.Exists(cli.Result)) File.WriteAllBytes(cli.Result, encoding.GetBytes(disk ?? current ?? Current));
             Settings = Settings.InMemory();
             Settings.Language = "pt-br";
             Settings.Theme = "light";
             setup?.Invoke(Settings);
             Window = new MainWindow(Settings, Session.Open(cli)) { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, WindowState = WindowState.Normal, Left = -20000, Top = 0, Width = width, Height = height };
+            Window.SourceInitialized += (s, e) => ((HwndSource)PresentationSource.FromVisual(Window)).AddHook(AllowAnySize);
             Window.Show();
             Pump();
+            Check.True(Math.Abs(Window.ActualWidth - width) < 2, $"the test window should be {width} wide, not {Window.ActualWidth}");
+        }
+
+        /// <summary>Windows caps a window at the size of the screen, and build servers have small ones.</summary>
+        static IntPtr AllowAnySize(IntPtr window, int message, IntPtr w, IntPtr limits, ref bool handled)
+        {
+            const int GetMinMaxInfo = 0x24, MaxTrackWidth = 32, MaxTrackHeight = 36;
+            if (message != GetMinMaxInfo) return IntPtr.Zero;
+            Marshal.WriteInt32(limits, MaxTrackWidth, 10000);
+            Marshal.WriteInt32(limits, MaxTrackHeight, 10000);
+            handled = true;
+            return IntPtr.Zero;
         }
 
         public static void Pump()

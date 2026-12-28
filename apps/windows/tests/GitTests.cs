@@ -184,6 +184,81 @@ namespace Conflictz.Tests
             }
         }
 
+        [Test] static void AFileRenamedOnBothSidesIsStillAConflict()
+        {
+            using (var repo = new Repository("other.txt"))
+            {
+                string Body(string line) => string.Join("\n", Enumerable.Range(0, 20).Select(n => n == 10 ? line : "line " + n)) + "\n";
+                void Put(string name, string text, string message) { File.WriteAllText(Path.Combine(repo.Root, name), text); repo.Do("add", "-A"); repo.Do("commit", "-q", "-m", message); }
+                Put("a.txt", Body("base"), "a");
+                repo.Do("checkout", "-q", "-b", "side"); repo.Do("mv", "a.txt", "c.txt"); Put("c.txt", Body("theirs"), "c");
+                repo.Do("checkout", "-q", "main"); repo.Do("mv", "a.txt", "b.txt"); Put("b.txt", Body("ours"), "b");
+                repo.Do("merge", "side");
+                var session = Session.Open(new Cli { Result = Path.Combine(repo.Root, "b.txt"), SingleFile = true });
+                Check.True(!session.IsDeletion && session.NeedsGitAdd, "nothing was deleted");
+                Check.Equal(1, session.Input.Segments.Count(s => s.IsUnresolved));
+            }
+        }
+
+        [Test] static void HalfABlockIsNeitherFinishedNorUntouched()
+        {
+            using (var repo = new Repository())
+            {
+                repo.Do("merge", "feature/x");
+                File.WriteAllText(repo.FilePath, "<<<<<<< HEAD\nmain\n=======\nfeature\n");
+                var session = Session.Open(new Cli { Result = repo.FilePath, SingleFile = true });
+                Check.True(session.LooksBroken && !session.LooksFinished, "says what is wrong");
+                Check.Equal(1, session.Input.Segments.Count(s => s.IsUnresolved), "starts from the original versions");
+                session.ContinueFromFile();
+                Check.True(new Conflictz.Engine.MergeDocument(session.Input).FindStrayMarker(session.OwnMarkers) >= 0, "continuing still warns about the leftover");
+            }
+        }
+
+        [Test] static void UnderstandsTheMarkerSizeOfTheRepository()
+        {
+            using (var repo = new Repository())
+            {
+                File.WriteAllText(Path.Combine(repo.Root, ".git", "info", "attributes"), "*.txt conflict-marker-size=32\n");
+                repo.Do("merge", "feature/x");
+                Check.True(File.ReadAllText(repo.FilePath).StartsWith(new string('<', 32)), "git used it");
+                var session = Session.Open(new Cli { Result = repo.FilePath, SingleFile = true });
+                Check.True(!session.LooksFinished && !session.LooksBroken && !session.Continues, "a fresh conflict like any other");
+                Check.Equal(32, session.Input.MarkerSize);
+            }
+        }
+
+        [Test] static void TakingOneSideEverywhereCountsAsFinished()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "conflictz-done-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            string Put(string name, string text) { string path = Path.Combine(dir, name); File.WriteAllText(path, text); return path; }
+            var cli = new Cli { Base = Put("b", "1\na\n2\n3\n4\nb\n5\n"), Current = Put("c", "1\nA\n2\n3\n4\nb\n5\n"), Incoming = Put("i", "1\nX\n2\n3\n4\nB\n5\n"), Result = Put("r", "1\nA\n2\n3\n4\nB\n5\n") };
+            Check.True(Session.Open(cli).LooksFinished, "asks instead of opening the conflict again");
+            Put("i", "1\na\n2\n3\n4\nB\n5\n");
+            Check.True(!Session.Open(cli).LooksFinished, "git merged it alone; there is nothing to ask");
+            Directory.Delete(dir, true);
+        }
+
+        [Test] static void ContinuesAUtf16FileWithoutBreakingIt()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "conflictz-wide-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            byte[] Wide(string text) => Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(text)).ToArray();
+            string Put(string name, byte[] bytes) { string path = Path.Combine(dir, name); File.WriteAllBytes(path, bytes); return path; }
+            const string b = "ção\nx\n1\n2\n3\ny\nfim\n";
+            var cli = new Cli { Base = Put("b", Utf8(b)), Current = Put("c", Wide(b.Replace("x", "x1").Replace("y", "y1"))), Incoming = Put("i", Utf8(b.Replace("x", "x2").Replace("y", "y2"))), Result = Put("r", Wide(b.Replace("x", "x1").Replace("y", "y1"))) };
+            var first = Session.Open(cli);
+            var document = new Conflictz.Engine.MergeDocument(first.Input);
+            document.Resolve(document.Segments.First(s => s.IsUnresolved).Id, Conflictz.Engine.Choice.Incoming);
+            first.Save(document.Export("a", "b"), false, false);
+            var again = Session.Open(cli);
+            document = new Conflictz.Engine.MergeDocument(again.Input);
+            Check.Equal(1, document.UnresolvedCount, "one was left");
+            document.Resolve(document.Segments.First(s => s.IsUnresolved).Id, Conflictz.Engine.Choice.Current);
+            Check.Equal(Raw(Wide(b.Replace("x", "x2").Replace("y", "y1"))), Raw(again.Format.Encode(document.Export("a", "b"))));
+            Directory.Delete(dir, true);
+        }
+
         [Test] static void DeletionsAreAQuestionAboutTheFile()
         {
             foreach (bool keep in new[] { true, false })

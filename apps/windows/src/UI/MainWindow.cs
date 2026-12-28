@@ -187,6 +187,7 @@ namespace Conflictz.UI
                 if (first != null) w.Activate(first.Id, true);
                 (lastPane ?? panes.FirstOrDefault(p => p.Role == Role.Result))?.Focus();
                 if (session.LooksFinished && !w.ReadOnly) AskAboutFinished();
+                if (session.LooksBroken && !w.ReadOnly) AskAboutBroken();
             }));
         }
 
@@ -784,6 +785,17 @@ namespace Conflictz.UI
                 ExitCode = 0;
                 Leave();
             }, "keep-finished"));
+
+        /// <summary>Someone edited the file and left half a conflict block behind.</summary>
+        void AskAboutBroken() => ShowDialog(Strings.T("broken.title"), Strings.T("broken.text"),
+            new DialogButton(Strings.T("broken.continue"), ButtonKind.Plain, () =>
+            {
+                bool back = openedFromHome;
+                session.ContinueFromFile();
+                ShowMerge(session);
+                openedFromHome = back;
+            }, "continue-broken"),
+            new DialogButton(Strings.T("finished.restart"), ButtonKind.Primary, null, "restart"));
 
         void TellGitFailed(string command) => ShowDialog(Strings.T("git.failed", command, Path.GetFileName(session.ResultPath)), "", new DialogButton(Strings.T("close"), ButtonKind.Primary, null, "ok"));
 

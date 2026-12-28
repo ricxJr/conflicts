@@ -335,6 +335,20 @@ namespace Conflictz.Tests
             Directory.Delete(root, true);
         }
 
+        [Test] static void OffersToContinueAHalfEditedFile()
+        {
+            string b = "a\nx\nb\n", c = "a\nx1\nb\n", i = "a\nx2\nb\n";
+            using (var ui = new UiHarness(b, c, i, "half.txt", disk: "a\n<<<<<<< main\nx1\n=======\nx2\nmine\nb\n"))
+            {
+                Check.True(ui.Window.HasOverlay, "asks on opening");
+                ui.Snapshot("half-edited");
+                ui.Click("dialog-continue-broken");
+                Check.True(ui.W.Document.Lines.Contains("mine"), "the edited text is there");
+                ui.Click("save");
+                Check.True(ui.Window.HasOverlay, "and the leftover marker is not a resolution");
+            }
+        }
+
         [Test] static void CancelGoesBackToTheStartPage()
         {
             using (var ui = new UiHarness())
