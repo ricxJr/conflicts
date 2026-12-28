@@ -1,80 +1,72 @@
 # Architecture overview
 
+One process, one window, no dependencies beyond the .NET Framework that ships
+with Windows. The code lives in `apps/windows/src`.
+
 ```mermaid
 flowchart TB
-    Git[Git / Git client] -->|BASE LOCAL REMOTE MERGED| CLI[cli.rs — argument parser]
-    CLI --> Validator[files.rs — input validation]
-    Validator --> FileService[files.rs — snapshots]
-    FileService --> Encoding[encoding.rs — BOM/EOL detection]
-    FileService --> UI[React UI]
-
-    UI --> Engine[merge-engine TS]
-    Engine --> DiffA[base → current hunks]
-    Engine --> DiffB[base → incoming hunks]
-    DiffA --> Graph[conflict graph + classification]
-    DiffB --> Graph
-    Graph --> Result[buildResult: auto-resolutions + marker blocks]
-
-    Result --> MonacoLeft[Monaco diff: Current vs Base]
-    Result --> MonacoRight[Monaco diff: Base vs Incoming]
-    Result --> MonacoResult[Monaco editor: tracked regions]
-
-    MonacoResult --> Save[save_merge_result]
-    Save --> Hash[external-change check — sha256]
-    Hash --> Writer[writer.rs — atomic replace]
-    Writer -->|exit code| Git
+    Git[Git or a Git client] -->|four paths| Cli[Cli]
+    Explorer[Explorer or start page] -->|one path| Cli
+    Cli --> Session[Session: read files, pick the starting point]
+    Session --> TextFile[TextFile: encoding and line ends]
+    Session --> Merger[Merger: diff both sides, build segments]
+    Merger --> Document[MergeDocument: result text, decisions, undo]
+    Document --> Workspace[Workspace: layout, navigation, decisions]
+    Workspace --> Panes[CodePane, three or four]
+    Workspace --> Around[Conflict list, overview bars, toolbars]
+    Document -->|Export| Save[OutputFormat and FileWriter]
+    Save -->|exit code| Git
 ```
 
-## Modules
+## Engine (no UI, no files)
 
-### `packages/merge-engine` (TypeScript, pure)
+| File               | Responsibility                                                             |
+| ------------------ | -------------------------------------------------------------------------- |
+| `LineDiff.cs`      | Line diff: unique-line anchors, Myers in the gaps, git's slider compaction |
+| `WordDiff.cs`      | Highlights inside a line and the three-way merge at word level             |
+| `Merge.cs`         | Turns two diffs into segments, classifies them, finds suggestions          |
+| `MergeDocument.cs` | The editable result: text and decisions change and undo together           |
+| `Markers.cs`       | Reads and writes git conflict markers                                      |
 
-| File           | Responsibility                                                      |
-| -------------- | ------------------------------------------------------------------- |
-| `diff.ts`      | Line diff (jsdiff) normalized into `insert/delete/modify` hunks     |
-| `correlate.ts` | Conflict graph: union-find of hunks whose base intervals touch      |
-| `classify.ts`  | `current-only … overlapping/delete-modify/unknown` classification   |
-| `apply.ts`     | Apply one side's hunks (or both, for independent groups) to a range |
-| `resolve.ts`   | Strategy outputs, auto-resolutions, full result build with regions  |
-| `markers.ts`   | Conflict-marker parser (standard, diff3, zdiff3) with diagnostics   |
-| `text.ts`      | `\n` normalization, split/join with trailing-newline fidelity       |
+A **segment** is a run of lines tracked across base, both sides and result. It
+is stable (equal everywhere), a change, or stable text the person rewrote.
+Segments are immutable: an edit replaces some of them, and undo puts the old
+array back. An open conflict has no lines in the result.
 
-### `apps/desktop/src` (React)
+## IO
 
-| Area                  | Responsibility                                                       |
-| --------------------- | -------------------------------------------------------------------- |
-| `stores/session.ts`   | Zustand store: session lifecycle, resolutions, save/cancel, dialogs  |
-| `stores/controllers`  | Imperative bridge store ↔ Monaco editors                             |
-| `components/diff`     | Read-only diff panels (original = BASE) + pinned base viewer         |
-| `components/result`   | Editable result with decoration-tracked regions + resolution toolbar |
-| `components/layout`   | Top bar, status bar, resizable split panes                           |
-| `features/`           | Shortcuts, command registry, base-anchored scroll sync               |
-| `services/backend.ts` | Tauri IPC wrapper with a browser demo fallback                       |
+| File             | Responsibility                                                         |
+| ---------------- | ---------------------------------------------------------------------- |
+| `TextFile.cs`    | Decode, choose the output format three-way, encode, write atomically   |
+| `Session.cs`     | Where the three versions come from: arguments, git index or markers    |
+| `Git.cs`         | Fixed-argument git calls: side names, index versions, conflicted files |
+| `Integration.cs` | Install, git configuration, Explorer menu                              |
+| `Settings.cs`    | `%APPDATA%\conflictz\settings.json`, keeping keys it does not know    |
 
-### `apps/desktop/src-tauri` (Rust)
+## UI
 
-| File          | Responsibility                                                     |
-| ------------- | ------------------------------------------------------------------ |
-| `main.rs`     | Startup, validation, exit-code enforcement on `RunEvent::Exit`     |
-| `cli.rs`      | Argument parsing + aliases + `--help/--version/doctor`             |
-| `files.rs`    | Snapshot reads (content + hash + metadata), input validation       |
-| `encoding.rs` | UTF-8/BOM + CRLF/LF/mixed detection and re-serialization           |
-| `writer.rs`   | Atomic write (temp + rename same volume), optional backup          |
-| `git.rs`      | Worktree root/branch/operation detection (fixed args, no shell)    |
-| `commands.rs` | IPC commands: open session, save (hash-guarded), prefs, exit codes |
-| `doctor.rs`   | Environment diagnostics                                            |
-| `logging.rs`  | Local metadata-only logs (`%LOCALAPPDATA%\MergeScope\logs`)        |
+| File              | Responsibility                                                         |
+| ----------------- | ---------------------------------------------------------------------- |
+| `RowMap.cs`       | Same number of rows per segment in every panel, which is the alignment |
+| `CodePane.cs`     | Paints the visible rows of one panel; for the result, also the editor  |
+| `ConflictCard.cs` | Stands in the result where a decision is missing                       |
+| `LinePainter.cs`  | Cached drawing of lines, characters to pixels and back                 |
+| `Workspace.cs`    | State shared by the panels: scroll, active conflict, decisions         |
+| `MainWindow.cs`   | Window, toolbars, panel arrangement, saving                            |
+| `Overlays.cs`     | Dialogs, view menu, find, palette, settings, start page                |
+| `Controls.cs`     | Self-painting button, menus, split panel                               |
 
-## Key flows
+Panels in the same group share a `RowMap` and one scroll position, so they
+cannot drift apart. When the result sits below or above the sides it has rows of
+its own, and the two groups follow each other by segment.
 
-**Open:** Rust validates and snapshots the four files → frontend runs the
-engine → result buffer generated (auto-resolved + marker blocks) → regions
-anchored as Monaco decorations.
+## Flows
 
-**Resolve:** toolbar/palette/shortcut → strategy output computed by the
-engine → `replaceRegion` edit (undo-able) → group status updated → status
-bar/list repainted.
+**Open.** Read and decode the files, diff, show the window. Branch and commit
+names come from git in the background; the merge never waits for them.
 
-**Save:** buffer text → Rust re-hashes the file on disk (external-change
-guard) → EOL/BOM restored → atomic replace → new hash returned → exit code 0
-armed (or 1 if markers remain).
+**Decide.** Click, key or menu → `MergeDocument.Apply` swaps the lines and the
+segment in one undo step → rows are rebuilt and everything repaints.
+
+**Save.** Ask if conflicts are left → check that nobody else changed the file →
+encode → write next to it and swap → exit code 0 only when nothing is open.

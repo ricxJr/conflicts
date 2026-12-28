@@ -63,7 +63,7 @@ jobs:
           gh release create "${betaTag}" \
             --target "${GITHUB_SHA}" \
             --prerelease \
-            --title "MergeScope ${betaTag}" \
+            --title "conflictz ${betaTag}" \
             --notes "Beta automático gerado a partir do commit ${GITHUB_SHA} na branch main."
 
           echo "tag=${betaTag}" >> "$GITHUB_OUTPUT"
